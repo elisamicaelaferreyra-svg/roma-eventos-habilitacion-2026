@@ -1,0 +1,1293 @@
+import React, { useState, useEffect } from 'react';
+import { X, ShieldCheck, Clock, Package, Calendar, DollarSign, LogOut, Save, Plus, Trash2, CheckCircle2, AlertCircle, Image as ImageIcon, Lock, Upload } from 'lucide-react';
+import { api } from '../services/api';
+
+export default function AdminModal({ onClose, onDataUpdated }) {
+  const [token, setToken] = useState(localStorage.getItem('token') || '');
+  const [user, setUser] = useState(JSON.parse(localStorage.getItem('user') || 'null'));
+
+  // Login form
+  const [email, setEmail] = useState('admin@romaeventos.com');
+  const [password, setPassword] = useState('Admin2026!');
+  const [loginError, setLoginError] = useState('');
+  const [loadingLogin, setLoadingLogin] = useState(false);
+
+  // Active Tab
+  const [activeTab, setActiveTab] = useState('reservas'); // reservas, fotos, turnos, productos, bloqueos
+
+  // Data states
+  const [turnos, setTurnos] = useState([]);
+  const [productos, setProductos] = useState([]);
+  const [reservas, setReservas] = useState([]);
+  const [bloqueos, setBloqueos] = useState([]);
+  const [fotos, setFotos] = useState([]);
+  const [filtroEstado, setFiltroEstado] = useState('');
+  const [mensaje, setMensaje] = useState(null);
+
+  // New Photo form
+  const [nuevaFotoTitulo, setNuevaFotoTitulo] = useState('');
+  const [nuevaFotoDesc, setNuevaFotoDesc] = useState('');
+  const [nuevaFotoUrl, setNuevaFotoUrl] = useState('');
+  const [nuevaFotoOrden, setNuevaFotoOrden] = useState(1);
+  const [subiendoFoto, setSubiendoFoto] = useState(false);
+  const [procesandoArchivo, setProcesandoArchivo] = useState(false);
+
+  // New Block form
+  const [nuevoBloqueoFecha, setNuevoBloqueoFecha] = useState('');
+  const [nuevoBloqueoTurno, setNuevoBloqueoTurno] = useState('');
+  const [nuevoBloqueoMotivo, setNuevoBloqueoMotivo] = useState('');
+
+  // Payment form modal state
+  const [reservaPago, setReservaPago] = useState(null);
+  const [montoPago, setMontoPago] = useState('');
+  const [metodoPago, setMetodoPago] = useState('EFECTIVO');
+  const [comprobanteRef, setComprobanteRef] = useState('');
+
+  // Cargar datos del Admin
+  const cargarDatos = async () => {
+    try {
+      const [resTurnos, resProd, resReservas, resDisp, resFotos] = await Promise.all([
+        api.getTurnos(true),
+        api.getProductos(true),
+        api.getReservas(filtroEstado),
+        api.getDisponibilidad(),
+        api.getFotos(true)
+      ]);
+      if (resTurnos.success) setTurnos(resTurnos.data);
+      if (resProd.success) setProductos(resProd.data);
+      if (resReservas.success) setReservas(resReservas.data);
+      if (resDisp.success) setBloqueos(resDisp.data.bloqueos || []);
+      if (resFotos.success) setFotos(resFotos.data || []);
+    } catch (err) {
+      console.error('Error cargando datos de admin:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (token) {
+      cargarDatos();
+    }
+  }, [token, filtroEstado]);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setLoginError('');
+    setLoadingLogin(true);
+
+    try {
+      const res = await api.login(email, password);
+      if (res.success && res.token) {
+        localStorage.setItem('token', res.token);
+        localStorage.setItem('user', JSON.stringify(res.user));
+        setToken(res.token);
+        setUser(res.user);
+      } else {
+        setLoginError(res.message || 'Credenciales inválidas.');
+      }
+    } catch (err) {
+      setLoginError('Error de conexión al autenticar.');
+    } finally {
+      setLoadingLogin(false);
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    setToken('');
+    setUser(null);
+  };
+
+  // Guardar cambios de un turno (Admin)
+  const handleGuardarTurno = async (turno) => {
+    try {
+      const res = await api.updateTurno(turno.id, turno);
+      if (res.success) {
+        setMensaje({ tipo: 'exito', texto: `Turno "${turno.nombre}" actualizado correctamente.` });
+        cargarDatos();
+        if (onDataUpdated) onDataUpdated();
+      } else {
+        setMensaje({ tipo: 'error', texto: res.message });
+      }
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: 'Error al actualizar el turno.' });
+    }
+  };
+
+  // Guardar cambios de un producto adicional
+  const handleGuardarProducto = async (prod) => {
+    try {
+      const res = await api.updateProducto(prod.id, prod);
+      if (res.success) {
+        setMensaje({ tipo: 'exito', texto: `Producto "${prod.nombre}" actualizado.` });
+        cargarDatos();
+        if (onDataUpdated) onDataUpdated();
+      } else {
+        setMensaje({ tipo: 'error', texto: res.message });
+      }
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: 'Error al actualizar el producto.' });
+    }
+  };
+
+  // Cambiar estado de una reserva
+  const handleCambiarEstado = async (reservaId, nuevoEstado) => {
+    try {
+      const res = await api.actualizarEstadoReserva(reservaId, nuevoEstado);
+      if (res.success) {
+        setMensaje({ tipo: 'exito', texto: `Reserva actualizada a "${nuevoEstado}".` });
+        cargarDatos();
+        if (onDataUpdated) onDataUpdated();
+      }
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: 'Error al cambiar estado.' });
+    }
+  };
+
+  // El dueño confirma que tiene la seña en efectivo en su poder y pasa el estado a RESERVADO
+  const handleMarcarComoReservado = async (reserva) => {
+    const senaSugerida = Math.round(parseFloat(reserva.total_general) * 0.30);
+    const montoStr = window.prompt(
+      `¿Confirmar que el dueño tiene en su poder la plata de la seña en EFECTIVO para la reserva ${reserva.codigo_reserva} de ${reserva.cliente_nombre}?\n\nIngrese el monto de la seña recibido en efectivo:`,
+      senaSugerida
+    );
+    if (!montoStr) return;
+
+    const montoNum = parseFloat(montoStr);
+    if (isNaN(montoNum) || montoNum <= 0) {
+      alert('Por favor ingrese un monto numérico válido.');
+      return;
+    }
+
+    try {
+      // 1. Registrar pago en efectivo
+      await api.registrarPago(reserva.id, {
+        monto: montoNum,
+        metodo_pago: 'EFECTIVO',
+        comprobante_ref: 'SEÑA_EFECTIVO_RECIBIDA_EN_MANO',
+        notas: 'Seña en efectivo recibida en mano por el dueño de RomaEventos.'
+      });
+      // 2. Actualizar estado a RESERVADO
+      const res = await api.actualizarEstadoReserva(reserva.id, 'RESERVADO');
+      if (res.success) {
+        setMensaje({ tipo: 'exito', texto: `¡Reserva ${reserva.codigo_reserva} marcada como RESERVADO! Se registró el pago de seña en efectivo por $${montoNum.toLocaleString('es-AR')}.` });
+        cargarDatos();
+        if (onDataUpdated) onDataUpdated();
+      }
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: 'Error al cambiar estado a RESERVADO.' });
+    }
+  };
+
+  // Cambiar reserva pendiente a OCUPADO y bloquear la fecha/turno en el calendario
+  const handleMarcarComoOcupado = async (reserva) => {
+    if (!window.confirm(`¿Cambiar la reserva ${reserva.codigo_reserva} (${reserva.cliente_nombre}) a estado OCUPADO?\n\nEsto bloqueará la fecha ${reserva.fecha_evento?.slice(0, 10)} (${reserva.turno_nombre}) en el calendario para que nadie más pueda usarla.`)) {
+      return;
+    }
+    try {
+      const res = await api.actualizarEstadoReserva(reserva.id, 'OCUPADO');
+      if (res.success) {
+        setMensaje({
+          tipo: 'exito',
+          texto: `¡Reserva ${reserva.codigo_reserva} pasada a OCUPADO! La fecha ${reserva.fecha_evento?.slice(0, 10)} quedó bloqueada en el calendario.`
+        });
+        cargarDatos();
+        if (onDataUpdated) onDataUpdated();
+      } else {
+        setMensaje({ tipo: 'error', texto: res.message || 'No se pudo actualizar a OCUPADO.' });
+      }
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: 'Error al cambiar estado a OCUPADO.' });
+    }
+  };
+
+  // Cargar y comprimir archivo local de imagen para el carrusel
+  const handleArchivoFoto = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      setMensaje({ tipo: 'error', texto: 'La imagen supera 15 MB. Seleccioná una imagen más liviana.' });
+      return;
+    }
+
+    setProcesandoArchivo(true);
+    setMensaje(null);
+
+    // Si no escribió título, sugerir nombre del archivo sin extensión
+    if (!nuevaFotoTitulo.trim()) {
+      const nombreLimpio = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]+/g, ' ');
+      setNuevaFotoTitulo(nombreLimpio || 'Foto RomaEventos');
+    }
+
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = ev.target?.result;
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const MAX_WIDTH = 1400;
+          let { width, height } = img;
+          if (width > MAX_WIDTH) {
+            height = Math.round((height * MAX_WIDTH) / width);
+            width = MAX_WIDTH;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressed = canvas.toDataURL('image/jpeg', 0.82);
+          setNuevaFotoUrl(compressed);
+        } catch {
+          setNuevaFotoUrl(dataUrl);
+        } finally {
+          setProcesandoArchivo(false);
+        }
+      };
+      img.onerror = () => {
+        setNuevaFotoUrl(dataUrl);
+        setProcesandoArchivo(false);
+      };
+      img.src = dataUrl;
+    };
+    reader.onerror = () => {
+      setMensaje({ tipo: 'error', texto: 'No se pudo leer el archivo seleccionado.' });
+      setProcesandoArchivo(false);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  // Agregar y guardar foto en el carrusel
+  const handleAgregarFoto = async (e) => {
+    e.preventDefault();
+    if (!nuevaFotoUrl.trim()) {
+      setMensaje({ tipo: 'error', texto: 'Seleccioná un archivo de foto o pegá una URL antes de guardar.' });
+      return;
+    }
+    setSubiendoFoto(true);
+    setMensaje(null);
+    try {
+      const res = await api.createFoto({
+        titulo: nuevaFotoTitulo.trim() || 'Predio RomaEventos',
+        descripcion: nuevaFotoDesc.trim(),
+        imagen_url: nuevaFotoUrl.trim(),
+        orden: parseInt(nuevaFotoOrden, 10) || (fotos.length + 1)
+      });
+      if (res.success) {
+        setMensaje({ tipo: 'exito', texto: '¡Foto subida y guardada correctamente en el carrusel!' });
+        setNuevaFotoTitulo('');
+        setNuevaFotoDesc('');
+        setNuevaFotoUrl('');
+        setNuevaFotoOrden(fotos.length + 2);
+        await cargarDatos();
+        if (onDataUpdated) onDataUpdated();
+      } else {
+        if (res.status === 401) {
+          handleLogout();
+        }
+        setMensaje({ tipo: 'error', texto: res.message || 'No se pudo guardar la foto.' });
+      }
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: 'Error de conexión con el servidor al subir la foto. Verificá que el backend esté corriendo en el puerto 5000.' });
+    } finally {
+      setSubiendoFoto(false);
+    }
+  };
+
+  // Actualizar una foto del carrusel
+  const handleGuardarFoto = async (foto) => {
+    try {
+      const res = await api.updateFoto(foto.id, foto);
+      if (res.success) {
+        setMensaje({ tipo: 'exito', texto: `Cambios guardados para "${foto.titulo}".` });
+        await cargarDatos();
+        if (onDataUpdated) onDataUpdated();
+      } else {
+        if (res.status === 401) handleLogout();
+        setMensaje({ tipo: 'error', texto: res.message || 'Error al guardar cambios.' });
+      }
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: 'Error al actualizar la foto.' });
+    }
+  };
+
+  // Guardar cambios de todas las fotos del carrusel a la vez
+  const handleGuardarTodasFotos = async () => {
+    setSubiendoFoto(true);
+    try {
+      await Promise.all(fotos.map(f => api.updateFoto(f.id, f)));
+      setMensaje({ tipo: 'exito', texto: '¡Todos los cambios del carrusel fueron guardados correctamente!' });
+      await cargarDatos();
+      if (onDataUpdated) onDataUpdated();
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: 'Error al guardar los cambios del carrusel.' });
+    } finally {
+      setSubiendoFoto(false);
+    }
+  };
+
+  // Eliminar foto del carrusel
+  const handleEliminarFoto = async (fotoId) => {
+    if (!window.confirm('¿Eliminar esta foto del carrusel?')) return;
+    try {
+      const res = await api.deleteFoto(fotoId);
+      if (res.success) {
+        setMensaje({ tipo: 'exito', texto: 'Foto eliminada del carrusel.' });
+        cargarDatos();
+        if (onDataUpdated) onDataUpdated();
+      }
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: 'Error al eliminar la foto.' });
+    }
+  };
+
+  // Registrar Pago / Seña
+  const handleRegistrarPagoSubmit = async (e) => {
+    e.preventDefault();
+    if (!reservaPago || !montoPago) return;
+
+    try {
+      const res = await api.registrarPago(reservaPago.id, {
+        monto: montoPago,
+        metodo_pago: metodoPago,
+        comprobante_ref: comprobanteRef,
+        notas: 'Pago registrado desde el panel de administración.'
+      });
+      if (res.success) {
+        setMensaje({ tipo: 'exito', texto: 'Pago de seña/saldo registrado con éxito.' });
+        setReservaPago(null);
+        setMontoPago('');
+        setComprobanteRef('');
+        cargarDatos();
+        if (onDataUpdated) onDataUpdated();
+      }
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: 'Error al registrar pago.' });
+    }
+  };
+
+  // Crear Bloqueo de calendario
+  const handleCrearBloqueo = async (e) => {
+    e.preventDefault();
+    if (!nuevoBloqueoFecha || !nuevoBloqueoMotivo) return;
+
+    try {
+      const res = await api.crearBloqueo({
+        fecha: nuevoBloqueoFecha,
+        turno_id: nuevoBloqueoTurno ? parseInt(nuevoBloqueoTurno, 10) : null,
+        motivo: nuevoBloqueoMotivo
+      });
+      if (res.success) {
+        setMensaje({ tipo: 'exito', texto: 'Bloqueo registrado en el calendario.' });
+        setNuevoBloqueoFecha('');
+        setNuevoBloqueoTurno('');
+        setNuevoBloqueoMotivo('');
+        cargarDatos();
+        if (onDataUpdated) onDataUpdated();
+      }
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: 'Error al registrar bloqueo.' });
+    }
+  };
+
+  // Eliminar Bloqueo
+  const handleEliminarBloqueo = async (bloqueoId) => {
+    try {
+      const res = await api.eliminarBloqueo(bloqueoId);
+      if (res.success) {
+        setMensaje({ tipo: 'exito', texto: 'Bloqueo eliminado y fecha liberada.' });
+        cargarDatos();
+        if (onDataUpdated) onDataUpdated();
+      }
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: 'Error al eliminar bloqueo.' });
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/70 backdrop-blur-sm overflow-y-auto">
+      <div className="bg-white rounded-3xl max-w-5xl w-full p-6 sm:p-8 shadow-2xl border border-slate-100 my-6 relative flex flex-col max-h-[92vh]">
+        {/* Header */}
+        <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-brand-50 text-brand-600">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="text-xl font-black text-slate-900">
+                Panel de Administración • RomaEventos
+              </h3>
+              <span className="text-xs text-slate-500 font-medium">
+                {user ? `Sesión iniciada como: ${user.nombre}` : 'Control y Configuración de RomaEventos'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {token && (
+              <button
+                onClick={handleLogout}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100 flex items-center gap-1.5 transition-all"
+                title="Cerrar sesión"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Cerrar Sesión</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="p-2 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Content Body */}
+        <div className="flex-1 overflow-y-auto py-5 pr-1">
+          {!token ? (
+            /* Pantalla de Login */
+            <div className="max-w-md mx-auto py-8">
+              <div className="text-center mb-6">
+                <div className="w-14 h-14 rounded-2xl bg-brand-500 text-white flex items-center justify-center mx-auto mb-3 shadow-md">
+                  <ShieldCheck className="w-8 h-8" />
+                </div>
+                <h4 className="text-lg font-bold text-slate-900">Iniciar Sesión de Administrador</h4>
+                <p className="text-xs text-slate-500">Ingrese sus credenciales para acceder al backoffice.</p>
+              </div>
+
+              {loginError && (
+                <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{loginError}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Contraseña</label>
+                  <input
+                    type="password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                  />
+                  <span className="text-[11px] text-slate-400 mt-1 block">
+                    Por defecto para evaluación: <code>admin@romaeventos.com</code> / <code>Admin2026!</code>
+                  </span>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loadingLogin}
+                  className="w-full py-3 rounded-xl bg-brand-500 hover:bg-brand-600 disabled:opacity-50 text-white font-extrabold text-xs shadow-md transition-all"
+                >
+                  {loadingLogin ? 'Ingresando...' : 'Ingresar al Panel'}
+                </button>
+              </form>
+            </div>
+          ) : (
+            /* Dashboard de Gestión */
+            <div>
+              {/* Notificaciones */}
+              {mensaje && (
+                <div className={`mb-4 p-3 rounded-xl flex items-center gap-2 text-xs font-semibold ${
+                  mensaje.tipo === 'exito' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200'
+                }`}>
+                  {mensaje.tipo === 'exito' ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <AlertCircle className="w-4 h-4 text-rose-600" />}
+                  <span>{mensaje.texto}</span>
+                </div>
+              )}
+
+              {/* Tabs de Navegación */}
+              <div className="flex border-b border-slate-200 mb-6 gap-2 sm:gap-4 overflow-x-auto text-xs font-bold">
+                <button
+                  onClick={() => setActiveTab('reservas')}
+                  className={`pb-3 px-3 border-b-2 flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                    activeTab === 'reservas' ? 'border-brand-500 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <DollarSign className="w-4 h-4" />
+                  Reservas y Pendientes
+                </button>
+                <button
+                  onClick={() => setActiveTab('fotos')}
+                  className={`pb-3 px-3 border-b-2 flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                    activeTab === 'fotos' ? 'border-brand-500 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <ImageIcon className="w-4 h-4" />
+                  Fotos del Carrusel
+                </button>
+                <button
+                  onClick={() => setActiveTab('turnos')}
+                  className={`pb-3 px-3 border-b-2 flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                    activeTab === 'turnos' ? 'border-brand-500 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <Clock className="w-4 h-4" />
+                  Turnos y Horarios
+                </button>
+                <button
+                  onClick={() => setActiveTab('productos')}
+                  className={`pb-3 px-3 border-b-2 flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                    activeTab === 'productos' ? 'border-brand-500 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <Package className="w-4 h-4" />
+                  Adicionales y Stock
+                </button>
+                <button
+                  onClick={() => setActiveTab('bloqueos')}
+                  className={`pb-3 px-3 border-b-2 flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                    activeTab === 'bloqueos' ? 'border-brand-500 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <Calendar className="w-4 h-4" />
+                  Bloqueo de Fechas
+                </button>
+              </div>
+
+              {/* TAB 1: TURNOS Y HORARIOS (Edición requerida por el usuario) */}
+              {activeTab === 'turnos' && (
+                <div className="space-y-4">
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 mb-4 text-xs text-slate-600">
+                    💡 <strong>Configuración de Turnos:</strong> Podés modificar el horario de inicio y fin, el nombre, el precio base y activar/desactivar cada turno. Los cambios se reflejarán instantáneamente en el cotizador y en el calendario.
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {turnos.map((turno) => (
+                      <div key={turno.id} className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                        <div className="flex justify-between items-center">
+                          <input
+                            type="text"
+                            value={turno.nombre}
+                            onChange={(e) => {
+                              const nuevo = [...turnos];
+                              const idx = nuevo.findIndex(t => t.id === turno.id);
+                              nuevo[idx].nombre = e.target.value;
+                              setTurnos(nuevo);
+                            }}
+                            className="font-bold text-sm text-slate-900 border-b border-transparent hover:border-slate-300 focus:border-brand-500 focus:outline-none"
+                          />
+                          <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={turno.activo}
+                              onChange={(e) => {
+                                const nuevo = [...turnos];
+                                const idx = nuevo.findIndex(t => t.id === turno.id);
+                                nuevo[idx].activo = e.target.checked;
+                                setTurnos(nuevo);
+                              }}
+                              className="rounded text-brand-600 focus:ring-brand-500"
+                            />
+                            <span>Activo</span>
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <div>
+                            <label className="text-slate-500 block mb-0.5 font-medium">Hora Inicio</label>
+                            <input
+                              type="time"
+                              value={turno.hora_inicio?.slice(0, 5)}
+                              onChange={(e) => {
+                                const nuevo = [...turnos];
+                                const idx = nuevo.findIndex(t => t.id === turno.id);
+                                nuevo[idx].hora_inicio = e.target.value + ':00';
+                                setTurnos(nuevo);
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-slate-500 block mb-0.5 font-medium">Hora Fin</label>
+                            <input
+                              type="time"
+                              value={turno.hora_fin?.slice(0, 5)}
+                              onChange={(e) => {
+                                const nuevo = [...turnos];
+                                const idx = nuevo.findIndex(t => t.id === turno.id);
+                                nuevo[idx].hora_fin = e.target.value + ':00';
+                                setTurnos(nuevo);
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-slate-500 block mb-0.5 text-xs font-medium">Precio Base ($)</label>
+                          <input
+                            type="number"
+                            value={turno.precio_base}
+                            onChange={(e) => {
+                              const nuevo = [...turnos];
+                              const idx = nuevo.findIndex(t => t.id === turno.id);
+                              nuevo[idx].precio_base = e.target.value;
+                              setTurnos(nuevo);
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-extrabold text-brand-600"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-slate-500 block mb-0.5 text-xs font-medium">Descripción</label>
+                          <input
+                            type="text"
+                            value={turno.descripcion || ''}
+                            onChange={(e) => {
+                              const nuevo = [...turnos];
+                              const idx = nuevo.findIndex(t => t.id === turno.id);
+                              nuevo[idx].descripcion = e.target.value;
+                              setTurnos(nuevo);
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleGuardarTurno(turno)}
+                          className="w-full py-2 bg-brand-50 hover:bg-brand-100 text-brand-600 font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          Guardar Cambios
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 2: MOBILIARIO Y STOCK */}
+              {activeTab === 'productos' && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {productos.map((prod) => (
+                      <div key={prod.id} className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                        <div className="flex justify-between items-center">
+                          <span className="font-bold text-sm text-slate-800">{prod.nombre}</span>
+                          <label className="flex items-center gap-1.5 text-xs cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={prod.activo}
+                              onChange={(e) => {
+                                const nuevo = [...productos];
+                                const idx = nuevo.findIndex(p => p.id === prod.id);
+                                nuevo[idx].activo = e.target.checked;
+                                setProductos(nuevo);
+                              }}
+                              className="rounded text-brand-600"
+                            />
+                            <span>Habilitado</span>
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3 text-xs">
+                          <div>
+                            <label className="text-slate-500 block mb-0.5">Precio Unitario ($)</label>
+                            <input
+                              type="number"
+                              value={prod.precio_unitario}
+                              onChange={(e) => {
+                                const nuevo = [...productos];
+                                const idx = nuevo.findIndex(p => p.id === prod.id);
+                                nuevo[idx].precio_unitario = e.target.value;
+                                setProductos(nuevo);
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-brand-600"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-slate-500 block mb-0.5">Stock Total Físico</label>
+                            <input
+                              type="number"
+                              value={prod.stock_total}
+                              onChange={(e) => {
+                                const nuevo = [...productos];
+                                const idx = nuevo.findIndex(p => p.id === prod.id);
+                                nuevo[idx].stock_total = e.target.value;
+                                setProductos(nuevo);
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-800"
+                            />
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleGuardarProducto(prod)}
+                          className="w-full py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          Actualizar Precio y Stock
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB FOTOS DEL CARRUSEL */}
+              {activeTab === 'fotos' && (
+                <div className="space-y-6">
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs text-slate-600 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      📸 <strong>Gestión de Carrusel de Fotos:</strong> Subí fotos desde tu PC/celular o pegá una URL, y presioná <strong>"Guardar y Subir Foto"</strong> para publicarlas en el carrusel de <strong>RomaEventos</strong>.
+                    </div>
+                    {fotos.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleGuardarTodasFotos}
+                        disabled={subiendoFoto}
+                        className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-xs"
+                      >
+                        <Save className="w-3.5 h-3.5 text-emerald-400" />
+                        Guardar Todos los Cambios
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Formulario Subir / Agregar Nueva Foto */}
+                  <form onSubmit={handleAgregarFoto} className="bg-white p-5 rounded-2xl border-2 border-brand-100 shadow-xs space-y-4">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                      <Upload className="w-4 h-4 text-brand-500" />
+                      Subir y Guardar Nueva Foto en el Carrusel
+                    </h4>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end text-xs">
+                      <div>
+                        <label className="block font-bold text-slate-600 mb-1">1. Subir archivo desde tu PC / Celular</label>
+                        <label className="w-full px-3 py-2.5 rounded-xl border-2 border-dashed border-brand-400 bg-brand-50/50 hover:bg-brand-50 text-brand-700 font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors">
+                          <Upload className="w-4 h-4" />
+                          <span>{procesandoArchivo ? 'Procesando imagen...' : 'Elegir Foto desde mi Dispositivo'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleArchivoFoto}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-600 mb-1">O pegar URL de la imagen (opcional)</label>
+                        <input
+                          type="text"
+                          placeholder="https://... o /quincho.jpg"
+                          value={nuevaFotoUrl.startsWith('data:image') ? '(Imagen seleccionada desde tu dispositivo lista para guardar)' : nuevaFotoUrl}
+                          onChange={(e) => setNuevaFotoUrl(e.target.value)}
+                          className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                      <div className="sm:col-span-2">
+                        <label className="block font-bold text-slate-600 mb-1">Título de la Foto</label>
+                        <input
+                          type="text"
+                          placeholder="Ej. Pileta iluminada de noche (se completa automático al elegir archivo)"
+                          value={nuevaFotoTitulo}
+                          onChange={(e) => setNuevaFotoTitulo(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-600 mb-1">Orden de aparición</label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={nuevaFotoOrden}
+                          onChange={(e) => setNuevaFotoOrden(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="text-xs">
+                      <label className="block font-bold text-slate-600 mb-1">Descripción breve (opcional)</label>
+                      <input
+                        type="text"
+                        placeholder="Ej. Sector parquizado ideal para reuniones..."
+                        value={nuevaFotoDesc}
+                        onChange={(e) => setNuevaFotoDesc(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                      />
+                    </div>
+
+                    {nuevaFotoUrl && (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-emerald-50/70 rounded-xl border border-emerald-200">
+                        <div className="flex items-center gap-3">
+                          <img src={nuevaFotoUrl} alt="Vista previa" className="w-24 h-16 object-cover rounded-lg border border-white shadow-xs" />
+                          <div className="text-xs">
+                            <span className="font-extrabold text-emerald-900 block">Vista previa lista</span>
+                            <span className="text-emerald-700 text-[11px]">Hacé clic en el botón verde para guardar y publicarla.</span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setNuevaFotoUrl('')}
+                          className="text-xs font-bold text-rose-600 hover:underline self-start sm:self-center"
+                        >
+                          Quitar selección
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <button
+                        type="submit"
+                        disabled={subiendoFoto || procesandoArchivo || !nuevaFotoUrl.trim()}
+                        className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-extrabold rounded-xl text-xs sm:text-sm shadow-md inline-flex items-center gap-2 transition-all"
+                      >
+                        <Save className="w-4 h-4" />
+                        {subiendoFoto ? 'Subiendo y guardando...' : 'Guardar y Subir Foto al Carrusel'}
+                      </button>
+                      {!nuevaFotoUrl.trim() && (
+                        <span className="text-[11px] text-slate-400">
+                          Primero elegí una foto desde tu dispositivo o pegá una URL.
+                        </span>
+                      )}
+                    </div>
+                  </form>
+
+                  {/* Listado de Fotos Existentes */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {fotos.map((foto) => (
+                      <div key={foto.id} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+                        <div className="relative h-40 rounded-xl overflow-hidden bg-slate-100 border border-slate-200">
+                          <img
+                            src={foto.imagen_url}
+                            alt={foto.titulo}
+                            className={`w-full h-full object-cover ${foto.activo ? '' : 'opacity-40 grayscale'}`}
+                          />
+                          <div className="absolute top-2 right-2 flex items-center gap-1.5">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                              foto.activo ? 'bg-emerald-500 text-white' : 'bg-slate-600 text-white'
+                            }`}>
+                              {foto.activo ? 'Visible' : 'Oculta'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 text-xs">
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={foto.titulo}
+                              onChange={(e) => {
+                                const nuevo = [...fotos];
+                                const idx = nuevo.findIndex(f => f.id === foto.id);
+                                nuevo[idx].titulo = e.target.value;
+                                setFotos(nuevo);
+                              }}
+                              className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 font-bold text-slate-900"
+                              placeholder="Título"
+                            />
+                            <input
+                              type="number"
+                              min="1"
+                              value={foto.orden || 1}
+                              onChange={(e) => {
+                                const nuevo = [...fotos];
+                                const idx = nuevo.findIndex(f => f.id === foto.id);
+                                nuevo[idx].orden = parseInt(e.target.value, 10) || 1;
+                                setFotos(nuevo);
+                              }}
+                              className="w-16 px-2 py-1.5 rounded-lg border border-slate-300 font-bold text-center"
+                              title="Orden"
+                            />
+                          </div>
+                          <input
+                            type="text"
+                            value={foto.descripcion || ''}
+                            onChange={(e) => {
+                              const nuevo = [...fotos];
+                              const idx = nuevo.findIndex(f => f.id === foto.id);
+                              nuevo[idx].descripcion = e.target.value;
+                              setFotos(nuevo);
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-600"
+                            placeholder="Descripción de la foto"
+                          />
+                          <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer pt-1">
+                            <input
+                              type="checkbox"
+                              checked={foto.activo}
+                              onChange={(e) => {
+                                const nuevo = [...fotos];
+                                const idx = nuevo.findIndex(f => f.id === foto.id);
+                                nuevo[idx].activo = e.target.checked;
+                                setFotos(nuevo);
+                              }}
+                              className="rounded text-brand-600"
+                            />
+                            <span>Mostrar en el carrusel público</span>
+                          </label>
+                        </div>
+
+                        <div className="flex gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => handleGuardarFoto(foto)}
+                            className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            Guardar Cambios
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleEliminarFoto(foto.id)}
+                            className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded-lg text-xs flex items-center justify-center"
+                            title="Eliminar foto"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 3: RESERVAS Y PAGOS */}
+              {activeTab === 'reservas' && (
+                <div className="space-y-4">
+                  {/* Barra rápida de Filtros (destacando Pendientes) */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setFiltroEstado('')}
+                        className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
+                          filtroEstado === '' ? 'bg-slate-900 text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        Todas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFiltroEstado('PENDIENTE')}
+                        className={`px-3 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1.5 ${
+                          filtroEstado === 'PENDIENTE' ? 'bg-amber-500 text-white shadow-xs' : 'bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100'
+                        }`}
+                      >
+                        <span>⏳ Ver Pendientes</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFiltroEstado('OCUPADO')}
+                        className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
+                          filtroEstado === 'OCUPADO' ? 'bg-rose-600 text-white shadow-xs' : 'bg-rose-50 border border-rose-200 text-rose-800 hover:bg-rose-100'
+                        }`}
+                      >
+                        🔒 Ocupadas (Bloqueadas)
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-slate-500">Estado:</span>
+                      <select
+                        value={filtroEstado}
+                        onChange={(e) => setFiltroEstado(e.target.value)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
+                      >
+                        <option value="">Todas las reservas</option>
+                        <option value="PENDIENTE">Pendientes (Sin Seña)</option>
+                        <option value="OCUPADO">Ocupadas (Fecha Bloqueada)</option>
+                        <option value="RESERVADO">Reservadas (Seña Recibida)</option>
+                        <option value="CANCELADA">Canceladas</option>
+                        <option value="FINALIZADA">Finalizadas</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Tabla de Reservas */}
+                  <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-100 text-slate-700 uppercase font-bold text-[10px] tracking-wider border-b border-slate-200">
+                        <tr>
+                          <th className="p-3">Código</th>
+                          <th className="p-3">Cliente / Evento</th>
+                          <th className="p-3">Fecha y Turno</th>
+                          <th className="p-3">Monto Total</th>
+                          <th className="p-3">Seña Efectivo</th>
+                          <th className="p-3">Estado</th>
+                          <th className="p-3 text-right">Acciones del Dueño</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {reservas.length === 0 ? (
+                          <tr>
+                            <td colSpan="7" className="p-6 text-center text-slate-400">
+                              No hay reservas registradas con ese criterio.
+                            </td>
+                          </tr>
+                        ) : (
+                          reservas.map(r => {
+                            const esOcupado = r.estado === 'OCUPADO';
+                            const esReservado = r.estado === 'RESERVADO' || r.estado === 'CONFIRMADA';
+                            const esPendiente = r.estado === 'PENDIENTE' || r.estado === 'PENDIENTE_SENA';
+
+                            return (
+                              <tr key={r.id} className="hover:bg-slate-50 transition-colors">
+                                <td className="p-3 font-mono font-bold text-brand-600">
+                                  {r.codigo_reserva}
+                                </td>
+                                <td className="p-3">
+                                  <div className="font-bold text-slate-900">{r.cliente_nombre}</div>
+                                  <div className="text-[11px] text-slate-400">{r.tipo_evento} ({r.cantidad_personas} pers.)</div>
+                                  <div className="text-[10px] text-slate-500">{r.cliente_telefono}</div>
+                                </td>
+                                <td className="p-3">
+                                  <div className="font-bold text-slate-800">{r.fecha_evento?.slice(0, 10)}</div>
+                                  <div className="text-[11px] text-slate-500">{r.turno_nombre}</div>
+                                </td>
+                                <td className="p-3 font-bold text-slate-900">
+                                  ${parseFloat(r.total_general).toLocaleString('es-AR')}
+                                </td>
+                                <td className="p-3 font-semibold text-emerald-600">
+                                  ${parseFloat(r.monto_sena || 0).toLocaleString('es-AR')}
+                                </td>
+                                <td className="p-3">
+                                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-black inline-block ${
+                                    esOcupado
+                                      ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                                      : esReservado
+                                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                      : esPendiente
+                                      ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}>
+                                    {esOcupado
+                                      ? 'OCUPADO (Fecha Bloqueada)'
+                                      : esReservado
+                                      ? 'RESERVADO'
+                                      : esPendiente
+                                      ? 'PENDIENTE'
+                                      : r.estado}
+                                  </span>
+                                </td>
+                                <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
+                                  {esPendiente && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleMarcarComoOcupado(r)}
+                                        className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-extrabold rounded text-[11px] shadow-xs inline-flex items-center gap-1 transition-all"
+                                        title="Cambiar estado a OCUPADO y bloquear la fecha en el calendario"
+                                      >
+                                        <Lock className="w-3 h-3" />
+                                        Pasar a OCUPADO
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleMarcarComoReservado(r)}
+                                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded text-[11px] shadow-xs inline-flex items-center gap-1 transition-all"
+                                        title="Confirmar que se recibió la seña en efectivo y marcar como RESERVADO"
+                                      >
+                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                        Cobrar Seña
+                                      </button>
+                                    </>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setReservaPago(r)}
+                                    className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded text-[11px]"
+                                    title="Registrar pago"
+                                  >
+                                    + Pago
+                                  </button>
+                                  {r.estado !== 'CANCELADA' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCambiarEstado(r.id, 'CANCELADA')}
+                                      className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded text-[11px]"
+                                    >
+                                      Cancelar
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 4: BLOQUEOS DE CALENDARIO */}
+              {activeTab === 'bloqueos' && (
+                <div className="space-y-6">
+                  {/* Formulario nuevo bloqueo */}
+                  <form onSubmit={handleCrearBloqueo} className="bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                    <h4 className="text-xs font-bold uppercase text-slate-700 mb-3 flex items-center gap-1.5">
+                      <Plus className="w-4 h-4 text-brand-500" />
+                      Bloquear Fecha o Turno por Mantenimiento
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-500 block mb-1">Fecha *</label>
+                        <input
+                          type="date"
+                          required
+                          value={nuevoBloqueoFecha}
+                          onChange={(e) => setNuevoBloqueoFecha(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-500 block mb-1">Turno (opcional)</label>
+                        <select
+                          value={nuevoBloqueoTurno}
+                          onChange={(e) => setNuevoBloqueoTurno(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
+                        >
+                          <option value="">Todo el día (todos los turnos)</option>
+                          {turnos.map(t => (
+                            <option key={t.id} value={t.id}>{t.nombre}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-500 block mb-1">Motivo *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Ej. Limpieza de pileta..."
+                          value={nuevoBloqueoMotivo}
+                          onChange={(e) => setNuevoBloqueoMotivo(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
+                        />
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-xs"
+                    >
+                      Registrar Bloqueo
+                    </button>
+                  </form>
+
+                  {/* Lista de bloqueos activos */}
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+                      Bloqueos Registrados Actualmente
+                    </h4>
+                    {bloqueos.length === 0 ? (
+                      <p className="text-xs text-slate-400 italic">No hay fechas bloqueadas actualmente.</p>
+                    ) : (
+                      bloqueos.map(b => (
+                        <div key={b.id} className="p-3 bg-white rounded-xl border border-slate-200 flex items-center justify-between text-xs">
+                          <div>
+                            <span className="font-bold text-slate-900 mr-2">{b.fecha?.slice(0, 10)}</span>
+                            <span className="px-2 py-0.5 rounded bg-slate-100 font-semibold text-slate-600 mr-2">
+                              {b.turno_nombre || 'Día Completo'}
+                            </span>
+                            <span className="text-slate-500 italic">{b.motivo}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleEliminarBloqueo(b.id)}
+                            className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 transition-colors"
+                            title="Desbloquear fecha"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Modal Emergente para Registrar Pago de Seña */}
+        {reservaPago && (
+          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+              <h4 className="text-base font-extrabold text-slate-900 mb-1">
+                Registrar Pago / Seña
+              </h4>
+              <p className="text-xs text-slate-500 mb-4">
+                Reserva: <strong className="text-brand-600">{reservaPago.codigo_reserva}</strong> - {reservaPago.cliente_nombre}
+              </p>
+
+              <form onSubmit={handleRegistrarPagoSubmit} className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Monto Abonado ($) *</label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    placeholder="Ej. 25000"
+                    value={montoPago}
+                    onChange={(e) => setMontoPago(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold text-emerald-600 text-sm focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Método de Pago *</label>
+                  <select
+                    value={metodoPago}
+                    onChange={(e) => setMetodoPago(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                  >
+                    <option value="EFECTIVO">Efectivo en Mano (Dueño)</option>
+                    <option value="TRANSFERENCIA">Transferencia Bancaria</option>
+                    <option value="MERCADO_PAGO">Mercado Pago</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Comprobante / Referencia (opcional)</label>
+                  <input
+                    type="text"
+                    placeholder="Ej. TRANSF-091823"
+                    value={comprobanteRef}
+                    onChange={(e) => setComprobanteRef(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                  />
+                </div>
+
+                <div className="flex gap-2 pt-3">
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                  >
+                    Confirmar Pago
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReservaPago(null)}
+                    className="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
