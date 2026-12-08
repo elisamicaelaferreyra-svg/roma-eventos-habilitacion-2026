@@ -18,9 +18,44 @@ export default function ModalReserva({ datosCotizacion, onClose, onReservaConfir
   
   const [enviando, setEnviando] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [reservaExitosa, setReservaExitosa] = useState(null);
   const [whatsappUrlGenerado, setWhatsappUrlGenerado] = useState('');
   const [docDescargado, setDocDescargado] = useState(false);
+
+  // Validadores estrictos de campos del formulario
+  const validarFormulario = () => {
+    const errores = {};
+    const nombreLimpio = nombre.trim();
+    const dniLimpio = dni.trim();
+    const emailLimpio = email.trim();
+    const telLimpio = telefono.trim();
+    const telDigitos = telLimpio.replace(/\D/g, '');
+    const cantNum = parseInt(cantidadPersonas, 10);
+
+    if (!nombreLimpio || nombreLimpio.length < 3 || !/^[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ\s'.-]+$/.test(nombreLimpio)) {
+      errores.nombre = 'Ingresá un nombre y apellido válido (solo letras, mínimo 3 caracteres).';
+    }
+
+    if (!/^\d{7,8}$/.test(dniLimpio) || /^(\d)\1+$/.test(dniLimpio)) {
+      errores.dni = 'Ingresá un DNI válido de 7 u 8 dígitos numéricos (sin letras ni puntos).';
+    }
+
+    if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(emailLimpio)) {
+      errores.email = 'Ingresá un correo electrónico válido (ej. nombre@correo.com).';
+    }
+
+    if (/[a-zA-Z]/.test(telLimpio) || telDigitos.length < 10 || telDigitos.length > 13 || /^(\d)\1+$/.test(telDigitos)) {
+      errores.telefono = 'Ingresá un teléfono/WhatsApp válido sin letras (entre 10 y 13 dígitos, ej. 3815551234).';
+    }
+
+    if (isNaN(cantNum) || cantNum < 1 || cantNum > 200) {
+      errores.cantidadPersonas = 'La cantidad de personas debe estar entre 1 y 200.';
+    }
+
+    setFieldErrors(errores);
+    return errores;
+  };
 
   // Función para generar y descargar el documento PDF completo de la reserva
   const descargarDocumentoPdfReserva = (reservaData) => {
@@ -268,8 +303,9 @@ Se ha generado y descargado el Comprobante Oficial en formato PDF con el detalle
     e.preventDefault();
     setErrorMsg('');
 
-    if (!nombre.trim() || !email.trim() || !telefono.trim()) {
-      setErrorMsg('Por favor complete su nombre, email y teléfono.');
+    const errores = validarFormulario();
+    if (Object.keys(errores).length > 0) {
+      setErrorMsg('Por favor revisá y corregí los campos marcados en rojo antes de enviar la reserva.');
       return;
     }
 
@@ -281,15 +317,15 @@ Se ha generado y descargado el Comprobante Oficial en formato PDF con el detalle
     setEnviando(true);
     try {
       const payload = {
-        cliente_nombre: nombre,
-        cliente_email: email,
-        cliente_telefono: telefono,
-        cliente_dni: dni,
+        cliente_nombre: nombre.trim(),
+        cliente_email: email.trim(),
+        cliente_telefono: telefono.trim(),
+        cliente_dni: dni.trim(),
         fecha_evento: datosCotizacion.fecha_evento,
         turno_id: datosCotizacion.turno.id,
         tipo_evento: tipoEvento,
-        cantidad_personas: cantidadPersonas,
-        observaciones,
+        cantidad_personas: parseInt(cantidadPersonas, 10),
+        observaciones: observaciones.trim(),
         adicionales: datosCotizacion.adicionales
       };
 
@@ -391,7 +427,7 @@ Se ha generado y descargado el Comprobante Oficial en formato PDF con el detalle
             )}
 
             {/* Formulario */}
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} noValidate className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Nombre y Apellido *</label>
@@ -399,20 +435,37 @@ Se ha generado y descargado el Comprobante Oficial en formato PDF con el detalle
                     type="text"
                     required
                     value={nombre}
-                    onChange={(e) => setNombre(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/[0-9]/g, '');
+                      setNombre(val);
+                      if (fieldErrors.nombre) setFieldErrors(prev => ({ ...prev, nombre: '' }));
+                    }}
                     placeholder="Ej. Lucas Ferreyra"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                    className={`w-full px-3 py-2 rounded-lg border text-xs focus:ring-2 focus:outline-none ${
+                      fieldErrors.nombre ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'
+                    }`}
                   />
+                  {fieldErrors.nombre && <p className="text-[11px] text-rose-600 font-semibold mt-1">{fieldErrors.nombre}</p>}
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">DNI / Identificación</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">DNI * (solo números)</label>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    required
+                    maxLength={8}
                     value={dni}
-                    onChange={(e) => setDni(e.target.value)}
+                    onChange={(e) => {
+                      const soloNumeros = e.target.value.replace(/\D/g, '').slice(0, 8);
+                      setDni(soloNumeros);
+                      if (fieldErrors.dni) setFieldErrors(prev => ({ ...prev, dni: '' }));
+                    }}
                     placeholder="Ej. 38123456"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                    className={`w-full px-3 py-2 rounded-lg border text-xs focus:ring-2 focus:outline-none ${
+                      fieldErrors.dni ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'
+                    }`}
                   />
+                  {fieldErrors.dni && <p className="text-[11px] text-rose-600 font-semibold mt-1">{fieldErrors.dni}</p>}
                 </div>
               </div>
 
@@ -423,21 +476,36 @@ Se ha generado y descargado el Comprobante Oficial en formato PDF con el detalle
                     type="email"
                     required
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (fieldErrors.email) setFieldErrors(prev => ({ ...prev, email: '' }));
+                    }}
                     placeholder="correo@ejemplo.com"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                    className={`w-full px-3 py-2 rounded-lg border text-xs focus:ring-2 focus:outline-none ${
+                      fieldErrors.email ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'
+                    }`}
                   />
+                  {fieldErrors.email && <p className="text-[11px] text-rose-600 font-semibold mt-1">{fieldErrors.email}</p>}
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Teléfono / WhatsApp *</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Teléfono / WhatsApp * (sin letras)</label>
                   <input
                     type="tel"
+                    inputMode="tel"
                     required
+                    maxLength={18}
                     value={telefono}
-                    onChange={(e) => setTelefono(e.target.value)}
-                    placeholder="Ej. 381-555-0123"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                    onChange={(e) => {
+                      const limpio = e.target.value.replace(/[^\d+\-\s()]/g, '');
+                      setTelefono(limpio);
+                      if (fieldErrors.telefono) setFieldErrors(prev => ({ ...prev, telefono: '' }));
+                    }}
+                    placeholder="Ej. 3815550123"
+                    className={`w-full px-3 py-2 rounded-lg border text-xs focus:ring-2 focus:outline-none ${
+                      fieldErrors.telefono ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'
+                    }`}
                   />
+                  {fieldErrors.telefono && <p className="text-[11px] text-rose-600 font-semibold mt-1">{fieldErrors.telefono}</p>}
                 </div>
               </div>
 
@@ -465,9 +533,15 @@ Se ha generado y descargado el Comprobante Oficial en formato PDF con el detalle
                     min="1"
                     max="200"
                     value={cantidadPersonas}
-                    onChange={(e) => setCantidadPersonas(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                    onChange={(e) => {
+                      setCantidadPersonas(e.target.value);
+                      if (fieldErrors.cantidadPersonas) setFieldErrors(prev => ({ ...prev, cantidadPersonas: '' }));
+                    }}
+                    className={`w-full px-3 py-2 rounded-lg border text-xs focus:ring-2 focus:outline-none ${
+                      fieldErrors.cantidadPersonas ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'
+                    }`}
                   />
+                  {fieldErrors.cantidadPersonas && <p className="text-[11px] text-rose-600 font-semibold mt-1">{fieldErrors.cantidadPersonas}</p>}
                 </div>
               </div>
 

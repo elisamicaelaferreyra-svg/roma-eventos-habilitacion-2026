@@ -17,10 +17,44 @@ exports.crearReserva = async (req, res) => {
       adicionales
     } = req.body;
 
-    if (!cliente_nombre || !cliente_email || !fecha_evento || !turno_id || !tipo_evento) {
+    if (!cliente_nombre || !cliente_email || !cliente_telefono || !cliente_dni || !fecha_evento || !turno_id || !tipo_evento) {
       return res.status(400).json({
         success: false,
-        message: 'Nombre, email, fecha de evento, turno y tipo de evento son obligatorios.'
+        message: 'Nombre, DNI, email, teléfono, fecha de evento, turno y tipo de evento son obligatorios.'
+      });
+    }
+
+    const nombreLimpio = String(cliente_nombre).trim();
+    const dniLimpio = String(cliente_dni).trim();
+    const emailLimpio = String(cliente_email).trim();
+    const telLimpio = String(cliente_telefono).trim();
+    const telDigitos = telLimpio.replace(/\D/g, '');
+
+    if (nombreLimpio.length < 3 || !/^[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ\s'.-]+$/.test(nombreLimpio)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Nombre y apellido inválido: debe contener solo letras (mínimo 3 caracteres).'
+      });
+    }
+
+    if (!/^\d{7,8}$/.test(dniLimpio) || /^(\d)\1+$/.test(dniLimpio)) {
+      return res.status(400).json({
+        success: false,
+        message: 'DNI inválido: debe contener exactamente 7 u 8 dígitos numéricos.'
+      });
+    }
+
+    if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(emailLimpio)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Correo electrónico inválido. Verificá el formato (ej. usuario@dominio.com).'
+      });
+    }
+
+    if (/[a-zA-Z]/.test(telLimpio) || telDigitos.length < 10 || telDigitos.length > 13 || /^(\d)\1+$/.test(telDigitos)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Teléfono / WhatsApp inválido: ingresá solo números válidos (entre 10 y 13 dígitos, sin letras).'
       });
     }
 

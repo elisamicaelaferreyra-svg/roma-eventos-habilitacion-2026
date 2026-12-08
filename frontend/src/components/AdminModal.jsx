@@ -31,6 +31,8 @@ export default function AdminModal({ onClose, onDataUpdated }) {
   const [nuevaFotoOrden, setNuevaFotoOrden] = useState(1);
   const [subiendoFoto, setSubiendoFoto] = useState(false);
   const [procesandoArchivo, setProcesandoArchivo] = useState(false);
+  const [confirmacionSalida, setConfirmacionSalida] = useState(null); // 'cerrar_panel' | 'cerrar_sesion' | null
+  const [cambiosPendientes, setCambiosPendientes] = useState(false);
 
   // New Block form
   const [nuevoBloqueoFecha, setNuevoBloqueoFecha] = useState('');
@@ -96,6 +98,8 @@ export default function AdminModal({ onClose, onDataUpdated }) {
     localStorage.removeItem('user');
     setToken('');
     setUser(null);
+    setCambiosPendientes(false);
+    setConfirmacionSalida(null);
   };
 
   // Guardar cambios de un turno (Admin)
@@ -103,7 +107,8 @@ export default function AdminModal({ onClose, onDataUpdated }) {
     try {
       const res = await api.updateTurno(turno.id, turno);
       if (res.success) {
-        setMensaje({ tipo: 'exito', texto: `Turno "${turno.nombre}" actualizado correctamente.` });
+        setCambiosPendientes(false);
+        setMensaje({ tipo: 'exito', texto: `Turno "${turno.nombre}" actualizado correctamente. Seguís operando como Administrador.` });
         cargarDatos();
         if (onDataUpdated) onDataUpdated();
       } else {
@@ -119,7 +124,8 @@ export default function AdminModal({ onClose, onDataUpdated }) {
     try {
       const res = await api.updateProducto(prod.id, prod);
       if (res.success) {
-        setMensaje({ tipo: 'exito', texto: `Producto "${prod.nombre}" actualizado.` });
+        setCambiosPendientes(false);
+        setMensaje({ tipo: 'exito', texto: `Adicional "${prod.nombre}" guardado correctamente. Seguís como Administrador.` });
         cargarDatos();
         if (onDataUpdated) onDataUpdated();
       } else {
@@ -127,6 +133,19 @@ export default function AdminModal({ onClose, onDataUpdated }) {
       }
     } catch (err) {
       setMensaje({ tipo: 'error', texto: 'Error al actualizar el producto.' });
+    }
+  };
+
+  // Guardar todos los adicionales juntos y seguir como Admin
+  const handleGuardarTodosProductos = async () => {
+    try {
+      await Promise.all(productos.map(p => api.updateProducto(p.id, p)));
+      setCambiosPendientes(false);
+      setMensaje({ tipo: 'exito', texto: '¡Todos los adicionales fueron guardados! Seguís conectado como Administrador.' });
+      await cargarDatos();
+      if (onDataUpdated) onDataUpdated();
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: 'Error al guardar todos los adicionales.' });
     }
   };
 
@@ -426,18 +445,27 @@ export default function AdminModal({ onClose, onDataUpdated }) {
 
           <div className="flex items-center gap-2">
             {token && (
-              <button
-                onClick={handleLogout}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100 flex items-center gap-1.5 transition-all"
-                title="Cerrar sesión"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Cerrar Sesión</span>
-              </button>
+              <>
+                <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  Sesión Admin Activa
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setConfirmacionSalida('cerrar_sesion')}
+                  className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50/50 text-xs font-bold text-rose-700 hover:bg-rose-100 flex items-center gap-1.5 transition-all"
+                  title="Cerrar sesión de administrador"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Cerrar Sesión</span>
+                </button>
+              </>
             )}
             <button
-              onClick={onClose}
+              type="button"
+              onClick={() => (token ? setConfirmacionSalida('cerrar_panel') : onClose())}
               className="p-2 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
+              title="Cerrar ventana del Panel de Administración"
             >
               <X className="w-5 h-5" />
             </button>
@@ -676,12 +704,26 @@ export default function AdminModal({ onClose, onDataUpdated }) {
               {/* TAB 2: MOBILIARIO Y STOCK */}
               {activeTab === 'productos' && (
                 <div className="space-y-4">
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs text-slate-600 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      🪑 <strong>Gestión de Adicionales y Stock:</strong> Marcá si el adicional está habilitado, ajustá precio o stock y guardá los cambios sin salir de tu sesión de Administrador.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleGuardarTodosProductos}
+                      className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-xs"
+                    >
+                      <Save className="w-3.5 h-3.5 text-emerald-400" />
+                      Guardar Todos los Adicionales
+                    </button>
+                  </div>
+
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {productos.map((prod) => (
                       <div key={prod.id} className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm space-y-3">
-                        <div className="flex justify-between items-center">
+                        <div className="flex justify-between items-center gap-2">
                           <span className="font-bold text-sm text-slate-800">{prod.nombre}</span>
-                          <label className="flex items-center gap-1.5 text-xs cursor-pointer">
+                          <label className="flex items-center gap-1.5 text-xs cursor-pointer shrink-0">
                             <input
                               type="checkbox"
                               checked={prod.activo}
@@ -690,6 +732,7 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                                 const idx = nuevo.findIndex(p => p.id === prod.id);
                                 nuevo[idx].activo = e.target.checked;
                                 setProductos(nuevo);
+                                setCambiosPendientes(true);
                               }}
                               className="rounded text-brand-600"
                             />
@@ -708,6 +751,7 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                                 const idx = nuevo.findIndex(p => p.id === prod.id);
                                 nuevo[idx].precio_unitario = e.target.value;
                                 setProductos(nuevo);
+                                setCambiosPendientes(true);
                               }}
                               className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-brand-600"
                             />
@@ -722,6 +766,7 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                                 const idx = nuevo.findIndex(p => p.id === prod.id);
                                 nuevo[idx].stock_total = e.target.value;
                                 setProductos(nuevo);
+                                setCambiosPendientes(true);
                               }}
                               className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-800"
                             />
@@ -1284,6 +1329,82 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal de Confirmación al Cerrar Ventana (X) o Cerrar Sesión */}
+        {confirmacionSalida && (
+          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className={`p-2.5 rounded-xl shrink-0 ${
+                  confirmacionSalida === 'cerrar_sesion' ? 'bg-rose-100 text-rose-600' : 'bg-amber-100 text-amber-600'
+                }`}>
+                  <AlertCircle className="w-6 h-6" />
+                </div>
+                <div>
+                  <h4 className="text-base font-extrabold text-slate-900">
+                    {confirmacionSalida === 'cerrar_sesion'
+                      ? '¿Cerrar la Sesión de Administrador?'
+                      : '¿Cerrar la ventana del Panel de Admin?'}
+                  </h4>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    {confirmacionSalida === 'cerrar_sesion'
+                      ? 'Si cerrás sesión, se cerrará tu cuenta de administrador y vas a tener que volver a ingresar email y contraseña para entrar.'
+                      : 'Vas a cerrar el Panel de Administración para volver al sitio público. Tu sesión de Administrador seguirá iniciada.'}
+                  </p>
+                </div>
+              </div>
+
+              {cambiosPendientes && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold">
+                  ⚠️ Tenés modificaciones sin guardar. Si salís sin presionar "Guardar", esos cambios se perderán.
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2 pt-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setConfirmacionSalida(null)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-extrabold shadow-xs transition-all"
+                >
+                  Seguir como Admin en el Panel
+                </button>
+
+                {confirmacionSalida === 'cerrar_panel' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmacionSalida(null);
+                        onClose();
+                      }}
+                      className="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold transition-all"
+                    >
+                      Sí, cerrar ventana y volver al sitio (mantener sesión)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleLogout();
+                        onClose();
+                      }}
+                      className="w-full py-2 px-4 rounded-xl text-rose-600 hover:bg-rose-50 font-bold transition-all"
+                    >
+                      Cerrar Sesión de Admin y Salir
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold transition-all"
+                  >
+                    Sí, cerrar sesión de Administrador
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}
