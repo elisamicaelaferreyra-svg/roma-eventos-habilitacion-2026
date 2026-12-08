@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { X, CheckCircle2, Download, AlertCircle, Calendar, Clock, DollarSign, ShieldAlert, MessageCircle, FileText, Check } from 'lucide-react';
 import { api } from '../services/api';
 import { jsPDF } from 'jspdf';
@@ -19,43 +19,130 @@ export default function ModalReserva({ datosCotizacion, onClose, onReservaConfir
   const [enviando, setEnviando] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
+  const [touched, setTouched] = useState({});
   const [reservaExitosa, setReservaExitosa] = useState(null);
   const [whatsappUrlGenerado, setWhatsappUrlGenerado] = useState('');
   const [docDescargado, setDocDescargado] = useState(false);
 
-  // Validadores estrictos de campos del formulario
+  const nombreRef = useRef(null);
+  const dniRef = useRef(null);
+  const emailRef = useRef(null);
+  const telefonoRef = useRef(null);
+  const personasRef = useRef(null);
+
+  // Validador individual al instante por campo
+  const validarCampo = (campo, valor) => {
+    const val = String(valor ?? '');
+    switch (campo) {
+      case 'nombre': {
+        const limpio = val.trim();
+        if (!limpio) return 'Ingresá tu nombre y apellido.';
+        if (/\d/.test(val) || /[^a-zA-ZáéíóúÁÉÍÓÚüÜñÑ\s'.-]/.test(val)) {
+          return 'El nombre solo puede contener letras (sin números ni símbolos).';
+        }
+        if (limpio.length < 3) return 'El nombre y apellido debe tener al menos 3 letras.';
+        return '';
+      }
+      case 'dni': {
+        const limpio = val.trim();
+        if (!limpio) return 'Ingresá tu DNI (7 u 8 dígitos numéricos).';
+        if (/\D/.test(limpio)) return 'El DNI solo acepta números, sin letras ni puntos.';
+        if (!/^\d{7,8}$/.test(limpio) || /^(\d)\1+$/.test(limpio)) {
+          return 'El DNI debe tener exactamente 7 u 8 dígitos válidos.';
+        }
+        return '';
+      }
+      case 'email': {
+        const limpio = val.trim();
+        if (!limpio) return 'Ingresá tu correo electrónico.';
+        if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(limpio)) {
+          return 'Correo inválido. Usá un formato válido (ej. nombre@correo.com).';
+        }
+        return '';
+      }
+      case 'telefono': {
+        const limpio = val.trim();
+        if (!limpio) return 'Ingresá tu número de teléfono / WhatsApp.';
+        if (/[a-zA-Z]/.test(limpio)) return 'El teléfono no puede contener letras, solo números.';
+        const digitos = limpio.replace(/\D/g, '');
+        if (digitos.length < 10 || digitos.length > 13 || /^(\d)\1+$/.test(digitos)) {
+          return 'El teléfono debe tener entre 10 y 13 dígitos reales (ej. 3815551234).';
+        }
+        return '';
+      }
+      case 'cantidadPersonas': {
+        const cantNum = parseInt(val, 10);
+        if (isNaN(cantNum) || cantNum < 1 || cantNum > 200) {
+          return 'La cantidad de personas debe estar entre 1 y 200.';
+        }
+        return '';
+      }
+      default:
+        return '';
+    }
+  };
+
+  // Orden secuencial obligatorio de campos
+  const obtenerCamposOrdenados = () => [
+    { key: 'nombre', valor: nombre, ref: nombreRef },
+    { key: 'dni', valor: dni, ref: dniRef },
+    { key: 'email', valor: email, ref: emailRef },
+    { key: 'telefono', valor: telefono, ref: telefonoRef },
+    { key: 'cantidadPersonas', valor: cantidadPersonas, ref: personasRef }
+  ];
+
+  // Impide avanzar a un campo posterior si algún campo anterior está vacío o inválido
+  const validarAntesDeAvanzar = (indiceDestino, e) => {
+    const lista = obtenerCamposOrdenados();
+    for (let i = 0; i < indiceDestino; i++) {
+      const item = lista[i];
+      const err = validarCampo(item.key, item.valor);
+      if (err) {
+        if (e && e.preventDefault) e.preventDefault();
+        setTouched(prev => ({ ...prev, [item.key]: true }));
+        setFieldErrors(prev => ({ ...prev, [item.key]: err }));
+        setErrorMsg('Corregí primero el campo marcado en rojo antes de continuar al siguiente.');
+        setTimeout(() => {
+          item.ref.current?.focus();
+        }, 0);
+        return false;
+      }
+    }
+    setErrorMsg('');
+    return true;
+  };
+
+  const handleCambioCampo = (campo, nuevoValor, setter) => {
+    setter(nuevoValor);
+    setTouched(prev => ({ ...prev, [campo]: true }));
+    const err = validarCampo(campo, nuevoValor);
+    setFieldErrors(prev => ({ ...prev, [campo]: err }));
+    if (!err) setErrorMsg('');
+  };
+
+  const handleSalirCampo = (campo, valorActual) => {
+    setTouched(prev => ({ ...prev, [campo]: true }));
+    const err = validarCampo(campo, valorActual);
+    setFieldErrors(prev => ({ ...prev, [campo]: err }));
+  };
+
+  // Validadores estrictos de campos del formulario al enviar
   const validarFormulario = () => {
     const errores = {};
-    const nombreLimpio = nombre.trim();
-    const dniLimpio = dni.trim();
-    const emailLimpio = email.trim();
-    const telLimpio = telefono.trim();
-    const telDigitos = telLimpio.replace(/\D/g, '');
-    const cantNum = parseInt(cantidadPersonas, 10);
-
-    if (!nombreLimpio || nombreLimpio.length < 3 || !/^[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ\s'.-]+$/.test(nombreLimpio)) {
-      errores.nombre = 'Ingresá un nombre y apellido válido (solo letras, mínimo 3 caracteres).';
-    }
-
-    if (!/^\d{7,8}$/.test(dniLimpio) || /^(\d)\1+$/.test(dniLimpio)) {
-      errores.dni = 'Ingresá un DNI válido de 7 u 8 dígitos numéricos (sin letras ni puntos).';
-    }
-
-    if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(emailLimpio)) {
-      errores.email = 'Ingresá un correo electrónico válido (ej. nombre@correo.com).';
-    }
-
-    if (/[a-zA-Z]/.test(telLimpio) || telDigitos.length < 10 || telDigitos.length > 13 || /^(\d)\1+$/.test(telDigitos)) {
-      errores.telefono = 'Ingresá un teléfono/WhatsApp válido sin letras (entre 10 y 13 dígitos, ej. 3815551234).';
-    }
-
-    if (isNaN(cantNum) || cantNum < 1 || cantNum > 200) {
-      errores.cantidadPersonas = 'La cantidad de personas debe estar entre 1 y 200.';
-    }
-
+    const nuevosTouched = {};
+    obtenerCamposOrdenados().forEach(({ key, valor }) => {
+      nuevosTouched[key] = true;
+      const err = validarCampo(key, valor);
+      if (err) errores[key] = err;
+    });
+    setTouched(prev => ({ ...prev, ...nuevosTouched }));
     setFieldErrors(errores);
     return errores;
   };
+
+  const formularioTieneErrores = obtenerCamposOrdenados().some(
+    ({ key, valor }) => Boolean(validarCampo(key, valor))
+  );
 
   // Función para generar y descargar el documento PDF completo de la reserva
   const descargarDocumentoPdfReserva = (reservaData) => {
@@ -430,39 +517,55 @@ Se ha generado y descargado el Comprobante Oficial en formato PDF con el detalle
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Nombre y Apellido *</label>
+                  <label className="flex items-center justify-between text-xs font-bold text-slate-700 mb-1">
+                    <span>Nombre y Apellido *</span>
+                    {touched.nombre && !fieldErrors.nombre && nombre.trim() && (
+                      <span className="text-[10px] font-bold text-emerald-600">✓ Válido</span>
+                    )}
+                  </label>
                   <input
+                    ref={nombreRef}
                     type="text"
                     required
                     value={nombre}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/[0-9]/g, '');
-                      setNombre(val);
-                      if (fieldErrors.nombre) setFieldErrors(prev => ({ ...prev, nombre: '' }));
-                    }}
+                    onChange={(e) => handleCambioCampo('nombre', e.target.value, setNombre)}
+                    onBlur={() => handleSalirCampo('nombre', nombre)}
                     placeholder="Ej. Lucas Ferreyra"
                     className={`w-full px-3 py-2 rounded-lg border text-xs focus:ring-2 focus:outline-none ${
-                      fieldErrors.nombre ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'
+                      fieldErrors.nombre
+                        ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500'
+                        : touched.nombre && !fieldErrors.nombre
+                        ? 'border-emerald-400 focus:ring-emerald-500'
+                        : 'border-slate-300 focus:ring-brand-500'
                     }`}
                   />
                   {fieldErrors.nombre && <p className="text-[11px] text-rose-600 font-semibold mt-1">{fieldErrors.nombre}</p>}
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">DNI * (solo números)</label>
+                  <label className="flex items-center justify-between text-xs font-bold text-slate-700 mb-1">
+                    <span>DNI * (solo números)</span>
+                    {touched.dni && !fieldErrors.dni && dni.trim() && (
+                      <span className="text-[10px] font-bold text-emerald-600">✓ Válido</span>
+                    )}
+                  </label>
                   <input
+                    ref={dniRef}
                     type="text"
                     inputMode="numeric"
                     required
                     maxLength={8}
                     value={dni}
-                    onChange={(e) => {
-                      const soloNumeros = e.target.value.replace(/\D/g, '').slice(0, 8);
-                      setDni(soloNumeros);
-                      if (fieldErrors.dni) setFieldErrors(prev => ({ ...prev, dni: '' }));
-                    }}
+                    onMouseDown={(e) => validarAntesDeAvanzar(1, e)}
+                    onFocus={(e) => validarAntesDeAvanzar(1, e)}
+                    onChange={(e) => handleCambioCampo('dni', e.target.value, setDni)}
+                    onBlur={() => handleSalirCampo('dni', dni)}
                     placeholder="Ej. 38123456"
                     className={`w-full px-3 py-2 rounded-lg border text-xs focus:ring-2 focus:outline-none ${
-                      fieldErrors.dni ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'
+                      fieldErrors.dni
+                        ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500'
+                        : touched.dni && !fieldErrors.dni
+                        ? 'border-emerald-400 focus:ring-emerald-500'
+                        : 'border-slate-300 focus:ring-brand-500'
                     }`}
                   />
                   {fieldErrors.dni && <p className="text-[11px] text-rose-600 font-semibold mt-1">{fieldErrors.dni}</p>}
@@ -471,38 +574,57 @@ Se ha generado y descargado el Comprobante Oficial en formato PDF con el detalle
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Email *</label>
+                  <label className="flex items-center justify-between text-xs font-bold text-slate-700 mb-1">
+                    <span>Email *</span>
+                    {touched.email && !fieldErrors.email && email.trim() && (
+                      <span className="text-[10px] font-bold text-emerald-600">✓ Válido</span>
+                    )}
+                  </label>
                   <input
+                    ref={emailRef}
                     type="email"
                     required
                     value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      if (fieldErrors.email) setFieldErrors(prev => ({ ...prev, email: '' }));
-                    }}
+                    onMouseDown={(e) => validarAntesDeAvanzar(2, e)}
+                    onFocus={(e) => validarAntesDeAvanzar(2, e)}
+                    onChange={(e) => handleCambioCampo('email', e.target.value, setEmail)}
+                    onBlur={() => handleSalirCampo('email', email)}
                     placeholder="correo@ejemplo.com"
                     className={`w-full px-3 py-2 rounded-lg border text-xs focus:ring-2 focus:outline-none ${
-                      fieldErrors.email ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'
+                      fieldErrors.email
+                        ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500'
+                        : touched.email && !fieldErrors.email
+                        ? 'border-emerald-400 focus:ring-emerald-500'
+                        : 'border-slate-300 focus:ring-brand-500'
                     }`}
                   />
                   {fieldErrors.email && <p className="text-[11px] text-rose-600 font-semibold mt-1">{fieldErrors.email}</p>}
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Teléfono / WhatsApp * (sin letras)</label>
+                  <label className="flex items-center justify-between text-xs font-bold text-slate-700 mb-1">
+                    <span>Teléfono / WhatsApp * (sin letras)</span>
+                    {touched.telefono && !fieldErrors.telefono && telefono.trim() && (
+                      <span className="text-[10px] font-bold text-emerald-600">✓ Válido</span>
+                    )}
+                  </label>
                   <input
+                    ref={telefonoRef}
                     type="tel"
                     inputMode="tel"
                     required
                     maxLength={18}
                     value={telefono}
-                    onChange={(e) => {
-                      const limpio = e.target.value.replace(/[^\d+\-\s()]/g, '');
-                      setTelefono(limpio);
-                      if (fieldErrors.telefono) setFieldErrors(prev => ({ ...prev, telefono: '' }));
-                    }}
+                    onMouseDown={(e) => validarAntesDeAvanzar(3, e)}
+                    onFocus={(e) => validarAntesDeAvanzar(3, e)}
+                    onChange={(e) => handleCambioCampo('telefono', e.target.value, setTelefono)}
+                    onBlur={() => handleSalirCampo('telefono', telefono)}
                     placeholder="Ej. 3815550123"
                     className={`w-full px-3 py-2 rounded-lg border text-xs focus:ring-2 focus:outline-none ${
-                      fieldErrors.telefono ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'
+                      fieldErrors.telefono
+                        ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500'
+                        : touched.telefono && !fieldErrors.telefono
+                        ? 'border-emerald-400 focus:ring-emerald-500'
+                        : 'border-slate-300 focus:ring-brand-500'
                     }`}
                   />
                   {fieldErrors.telefono && <p className="text-[11px] text-rose-600 font-semibold mt-1">{fieldErrors.telefono}</p>}
@@ -514,6 +636,8 @@ Se ha generado y descargado el Comprobante Oficial en formato PDF con el detalle
                   <label className="block text-xs font-bold text-slate-700 mb-1">Tipo de Evento</label>
                   <select
                     value={tipoEvento}
+                    onMouseDown={(e) => validarAntesDeAvanzar(4, e)}
+                    onFocus={(e) => validarAntesDeAvanzar(4, e)}
                     onChange={(e) => setTipoEvento(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none bg-white"
                   >
@@ -529,14 +653,15 @@ Se ha generado y descargado el Comprobante Oficial en formato PDF con el detalle
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Cantidad Estimada de Personas</label>
                   <input
+                    ref={personasRef}
                     type="number"
                     min="1"
                     max="200"
                     value={cantidadPersonas}
-                    onChange={(e) => {
-                      setCantidadPersonas(e.target.value);
-                      if (fieldErrors.cantidadPersonas) setFieldErrors(prev => ({ ...prev, cantidadPersonas: '' }));
-                    }}
+                    onMouseDown={(e) => validarAntesDeAvanzar(4, e)}
+                    onFocus={(e) => validarAntesDeAvanzar(4, e)}
+                    onChange={(e) => handleCambioCampo('cantidadPersonas', e.target.value, setCantidadPersonas)}
+                    onBlur={() => handleSalirCampo('cantidadPersonas', cantidadPersonas)}
                     className={`w-full px-3 py-2 rounded-lg border text-xs focus:ring-2 focus:outline-none ${
                       fieldErrors.cantidadPersonas ? 'border-rose-500 bg-rose-50/40 focus:ring-rose-500' : 'border-slate-300 focus:ring-brand-500'
                     }`}
@@ -550,6 +675,8 @@ Se ha generado y descargado el Comprobante Oficial en formato PDF con el detalle
                 <textarea
                   rows="2"
                   value={observaciones}
+                  onMouseDown={(e) => validarAntesDeAvanzar(5, e)}
+                  onFocus={(e) => validarAntesDeAvanzar(5, e)}
                   onChange={(e) => setObservaciones(e.target.value)}
                   placeholder="Ej. Necesitamos ingresar unos minutos antes para acomodar..."
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
@@ -589,6 +716,7 @@ Se ha generado y descargado el Comprobante Oficial en formato PDF con el detalle
                       type="checkbox"
                       required
                       checked={aceptaReglamento}
+                      onMouseDown={(e) => validarAntesDeAvanzar(5, e)}
                       onChange={(e) => setAceptaReglamento(e.target.checked)}
                       className="mt-0.5 rounded text-brand-600 focus:ring-brand-500 w-4 h-4 shrink-0"
                     />
@@ -601,7 +729,7 @@ Se ha generado y descargado el Comprobante Oficial en formato PDF con el detalle
               <div className="pt-2">
                 <button
                   type="submit"
-                  disabled={enviando || !aceptaReglamento}
+                  disabled={enviando || !aceptaReglamento || formularioTieneErrores}
                   className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2"
                 >
                   <MessageCircle className="w-5 h-5 text-white" />
