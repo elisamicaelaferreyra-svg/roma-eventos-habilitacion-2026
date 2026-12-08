@@ -9,7 +9,9 @@ import ModalReserva from './components/ModalReserva';
 import ConsultarReservaModal from './components/ConsultarReservaModal';
 import AdminModal from './components/AdminModal';
 import { api } from './services/api';
-import { Phone, Mail, MapPin } from 'lucide-react';
+import { Phone, Mail, MapPin, ExternalLink, Navigation } from 'lucide-react';
+
+const GOOGLE_MAPS_URL = 'https://www.google.com/maps/place//@-26.9759797,-65.0463226,739m/data=!3m1!1e3!4m6!1m5!3m4!2zMjbCsDU4JzMxLjciUyA2NcKwMDInNDEuMCJX!8m2!3d-26.9754829!4d-65.0447083?hl=es&entry=ttu&g_ep=EgoyMDI2MTIwMi4wIKXMDSoASAFQAw%3D%3D';
 
 // Datos por defecto (fallback inmediato si el backend aún no está iniciado)
 const DEFAULT_TURNOS = [
@@ -123,6 +125,64 @@ export default function App() {
           refreshKey={refreshCalKey}
           onSeleccionarFechaTurno={handleSeleccionarFechaTurnoDesdeCalendario}
         />
+
+        {/* Ubicación y Mapa de Google Maps */}
+        <section id="ubicacion" className="py-16 bg-white border-t border-slate-200">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="text-center max-w-2xl mx-auto mb-10">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-50 text-rose-600 text-xs font-bold uppercase tracking-wider mb-3">
+                <MapPin className="w-4 h-4 text-rose-500" />
+                Ubicación del Predio
+              </div>
+              <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight mb-3">
+                ¿Dónde está <span className="text-brand-600">RomaEventos</span>?
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600">
+                Contamos con fácil acceso y terreno amplio para estacionamiento interno. Abrí la ubicación exacta en Google Maps para llegar directo.
+              </p>
+            </div>
+
+            <div className="max-w-5xl mx-auto bg-slate-50 rounded-3xl border border-slate-200 overflow-hidden shadow-sm grid grid-cols-1 lg:grid-cols-12">
+              <div className="lg:col-span-7 h-72 sm:h-80 lg:h-auto min-h-[290px] bg-slate-200">
+                <iframe
+                  title="Ubicación RomaEventos en Google Maps"
+                  src="https://maps.google.com/maps?q=-26.9754829,-65.0447083&t=k&z=16&output=embed"
+                  className="w-full h-full border-0"
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  allowFullScreen
+                />
+              </div>
+
+              <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-between gap-5">
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 text-slate-900 font-extrabold text-lg">
+                    <Navigation className="w-5 h-5 text-brand-500 shrink-0" />
+                    <span>Predio RomaEventos</span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    Tucumán, Argentina. Acceso cómodo con amplio terreno propio para estacionamiento seguro durante todo tu evento.
+                  </p>
+                  <div className="p-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-500 space-y-1">
+                    <div><strong className="text-slate-700">Coordenadas GPS:</strong> 26°58&apos;31.7&quot;S 65°02&apos;41.0&quot;W</div>
+                    <div><strong className="text-slate-700">WhatsApp Dueño:</strong> +54 9 381 315-6458</div>
+                  </div>
+                </div>
+
+                <a
+                  href={GOOGLE_MAPS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-3.5 px-5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-extrabold text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 transition-all"
+                >
+                  <MapPin className="w-4 h-4" />
+                  <span>Abrir Ubicación en Google Maps</span>
+                  <ExternalLink className="w-4 h-4" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
 
       {/* Footer */}
@@ -156,7 +216,14 @@ export default function App() {
                 </li>
                 <li className="flex items-center gap-2">
                   <MapPin className="w-4 h-4 text-rose-400 shrink-0" />
-                  <span>Tucumán, Argentina</span>
+                  <a
+                    href={GOOGLE_MAPS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-white underline transition-colors"
+                  >
+                    Tucumán, Argentina (Ver en Google Maps)
+                  </a>
                 </li>
               </ul>
             </div>

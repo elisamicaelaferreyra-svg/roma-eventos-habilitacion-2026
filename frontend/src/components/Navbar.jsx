@@ -1,5 +1,5 @@
 import React from 'react';
-import { Calendar, Calculator, ShieldCheck, Search } from 'lucide-react';
+import { Calendar, Calculator, ShieldCheck, Search, MapPin } from 'lucide-react';
 
 export default function Navbar({ onOpenAdmin, onOpenBuscarReserva, onScrollTo }) {
   return (
@@ -52,6 +52,13 @@ export default function Navbar({ onOpenAdmin, onOpenBuscarReserva, onScrollTo })
           >
             <Calendar className="w-4 h-4 text-sky-500" />
             Calendario de Turnos
+          </button>
+          <button 
+            onClick={() => onScrollTo('ubicacion')}
+            className="hover:text-brand-500 transition-colors flex items-center gap-1.5"
+          >
+            <MapPin className="w-4 h-4 text-rose-500" />
+            Ubicación
           </button>
         </nav>
 
