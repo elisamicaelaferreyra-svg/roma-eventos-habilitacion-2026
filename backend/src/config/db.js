@@ -82,7 +82,7 @@ const memoryDb = {
       descripcion: 'Sillas apilables de polipropileno de alta resistencia adicionales a las 100 incluidas en el alquiler.',
       precio_unitario: 450.00,
       stock_total: 100,
-      imagen_url: 'https://images.unsplash.com/photo-1503602642458-232111445657?auto=format&fit=crop&w=400&q=80',
+      imagen_url: '',
       activo: true
     },
     {
@@ -91,7 +91,7 @@ const memoryDb = {
       descripcion: 'Tablones de madera maciza adicionales a los 5 incluidos en el alquiler base del quincho.',
       precio_unitario: 3800.00,
       stock_total: 15,
-      imagen_url: 'https://images.unsplash.com/photo-1530018607912-eff2daa1bac4?auto=format&fit=crop&w=400&q=80',
+      imagen_url: '',
       activo: true
     }
   ],
@@ -289,42 +289,6 @@ const memoryDb = {
       descripcion: 'Vista integral del quincho, pileta, asador con bacha, horno pizzero y amplio terreno parquizado.',
       imagen_url: '/quincho.jpg',
       orden: 1,
-      activo: true,
-      created_at: new Date()
-    },
-    {
-      id: 2,
-      titulo: 'Pileta de Uso Recreativo',
-      descripcion: 'Pileta con agua cristalina, solárium y sector seguro incluido en tu alquiler.',
-      imagen_url: 'https://images.unsplash.com/photo-1576013551627-0cc20b96c2a7?w=1200&auto=format&fit=crop&q=80',
-      orden: 2,
-      activo: true,
-      created_at: new Date()
-    },
-    {
-      id: 3,
-      titulo: 'Asador Techado con Bacha y Horno Pizzero',
-      descripcion: 'Parrilla amplia con bacha de agua y horno pizzero incluido para cocinar en tu evento.',
-      imagen_url: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=1200&auto=format&fit=crop&q=80',
-      orden: 3,
-      activo: true,
-      created_at: new Date()
-    },
-    {
-      id: 4,
-      titulo: 'Cancha de Fútbol & Estacionamiento Amplio',
-      descripcion: 'Cancha de césped natural y terreno amplio dentro del predio para estacionamiento cómodo y seguro.',
-      imagen_url: 'https://images.unsplash.com/photo-1529900748604-07564a03e7a6?w=1200&auto=format&fit=crop&q=80',
-      orden: 4,
-      activo: true,
-      created_at: new Date()
-    },
-    {
-      id: 5,
-      titulo: '100 Sillas y 5 Tablones Incluidos',
-      descripcion: 'Tu alquiler ya incluye 100 sillas, 5 tablones y 1 horno pizzero. Si necesitás más, podés sumar adicionales.',
-      imagen_url: 'https://images.unsplash.com/photo-1519741497674-611481863552?w=1200&auto=format&fit=crop&q=80',
-      orden: 5,
       activo: true,
       created_at: new Date()
     }

@@ -8,11 +8,11 @@ export default {
     extend: {
       colors: {
         brand: {
-          50: '#f0f7ff',
-          100: '#e0effe',
-          500: '#1F4E79', // UTN Navy
-          600: '#183e61',
-          700: '#122f49',
+          50: '#f0f6fc',
+          100: '#dceaf7',
+          500: '#173B5E', // Azul petróleo institucional
+          600: '#122f4b',
+          700: '#0d2338',
         }
       }
     },

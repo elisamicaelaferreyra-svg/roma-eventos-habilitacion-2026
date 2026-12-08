@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
-import CarruselFotos from './components/CarruselFotos';
 import Amenities from './components/Amenities';
 import Cotizador from './components/Cotizador';
 import CalendarioDisponibilidad from './components/CalendarioDisponibilidad';
@@ -9,28 +8,35 @@ import ModalReserva from './components/ModalReserva';
 import ConsultarReservaModal from './components/ConsultarReservaModal';
 import AdminModal from './components/AdminModal';
 import { api } from './services/api';
-import { Phone, Mail, MapPin, ExternalLink, Navigation } from 'lucide-react';
+import { Phone, MapPin, ExternalLink, MessageCircle, ShieldCheck } from 'lucide-react';
 
 const GOOGLE_MAPS_URL = 'https://www.google.com/maps/place//@-26.9759797,-65.0463226,739m/data=!3m1!1e3!4m6!1m5!3m4!2zMjbCsDU4JzMxLjciUyA2NcKwMDInNDEuMCJX!8m2!3d-26.9754829!4d-65.0447083?hl=es&entry=ttu&g_ep=EgoyMDI2MTIwMi4wIKXMDSoASAFQAw%3D%3D';
+const WHATSAPP_DUENO_URL = 'https://api.whatsapp.com/send?phone=5493813156458';
 
 // Datos por defecto (fallback inmediato si el backend aún no está iniciado)
 const DEFAULT_TURNOS = [
-  { id: 1, nombre: 'Turno Mañana', hora_inicio: '09:00:00', hora_fin: '14:00:00', precio_base: 45000, descripcion: 'Ideal para almuerzos familiares, peñas y cumpleaños infantiles. Acceso a pileta, asador c/ bacha, horno pizzero y cancha.', activo: true },
-  { id: 2, nombre: 'Turno Tarde', hora_inicio: '15:00:00', hora_fin: '21:00:00', precio_base: 60000, descripcion: 'Tarde completa de pileta, merienda y actividades recreativas en la cancha de fútbol.', activo: true },
-  { id: 3, nombre: 'Turno Noche', hora_inicio: '21:30:00', hora_fin: '05:00:00', precio_base: 85000, descripcion: 'Fiestas nocturnas, peñas y bailes sociales. Asador iluminado, horno pizzero y estacionamiento amplio.', activo: true },
-  { id: 4, nombre: 'Jornada Completa', hora_inicio: '10:00:00', hora_fin: '02:00:00', precio_base: 140000, descripcion: 'Uso exclusivo durante todo el día y noche para grandes celebraciones.', activo: true }
+  { id: 1, nombre: 'Turno Mañana', hora_inicio: '09:00:00', hora_fin: '14:00:00', precio_base: 45000, activo: true },
+  { id: 2, nombre: 'Turno Tarde', hora_inicio: '15:00:00', hora_fin: '21:00:00', precio_base: 60000, activo: true },
+  { id: 3, nombre: 'Turno Noche', hora_inicio: '21:30:00', hora_fin: '05:00:00', precio_base: 85000, activo: true },
+  { id: 4, nombre: 'Jornada Completa', hora_inicio: '10:00:00', hora_fin: '02:00:00', precio_base: 140000, activo: true }
 ];
 
 const DEFAULT_PRODUCTOS = [
-  { id: 1, nombre: 'Sillas Plásticas Reforzadas (extra sobre las 100 incluidas)', precio_unitario: 450, stock_total: 100, imagen_url: 'https://images.unsplash.com/photo-1503602642458-232111445657?w=200', activo: true },
-  { id: 2, nombre: 'Tablones de Madera (extra sobre los 5 incluidos)', precio_unitario: 3800, stock_total: 15, imagen_url: 'https://images.unsplash.com/photo-1530018607912-eff2daa1bac4?w=200', activo: true }
+  { id: 1, nombre: 'Sillas Plásticas Reforzadas (extra sobre las 100 incluidas)', precio_unitario: 450, stock_total: 100, activo: true },
+  { id: 2, nombre: 'Tablones de Madera (extra sobre los 5 incluidos)', precio_unitario: 3800, stock_total: 15, activo: true }
 ];
 
+// Únicamente fotos reales del predio (el dueño puede agregar más desde Acceso Admin -> Fotos)
 const DEFAULT_FOTOS = [
-  { id: 1, titulo: 'Predio Principal RomaEventos', descripcion: 'Vista integral del quincho, pileta, asador con bacha, horno pizzero y amplio terreno.', imagen_url: '/quincho.jpg', orden: 1, activo: true },
-  { id: 2, titulo: 'Pileta de Uso Recreativo', descripcion: 'Pileta incluida en el alquiler para disfrutar en familia.', imagen_url: 'https://images.unsplash.com/photo-1576013551627-0cc20b96c2a7?w=1200&auto=format&fit=crop&q=80', orden: 2, activo: true },
-  { id: 3, titulo: 'Asador Techado con Bacha y Horno Pizzero', descripcion: 'Sector de asador con bacha de agua y horno pizzero incluido.', imagen_url: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=1200&auto=format&fit=crop&q=80', orden: 3, activo: true },
-  { id: 4, titulo: 'Cancha de Fútbol & Estacionamiento Amplio', descripcion: 'Cancha de césped natural y terreno amplio para estacionamiento.', imagen_url: 'https://images.unsplash.com/photo-1529900748604-07564a03e7a6?w=1200&auto=format&fit=crop&q=80', orden: 4, activo: true }
+  {
+    id: 1,
+    titulo: 'Predio RomaEventos • Quincho, Pileta y Parque',
+    etiqueta: 'Quincho',
+    descripcion: 'Instalaciones exclusivas listas para tu evento con pileta, asador, cancha y amplio estacionamiento.',
+    imagen_url: '/quincho.jpg',
+    orden: 1,
+    activo: true
+  }
 ];
 
 export default function App() {
@@ -38,13 +44,12 @@ export default function App() {
   const [productos, setProductos] = useState(DEFAULT_PRODUCTOS);
   const [fotos, setFotos] = useState(DEFAULT_FOTOS);
   const [refreshCalKey, setRefreshCalKey] = useState(0);
-  
+
   // Modales
   const [mostrarAdmin, setMostrarAdmin] = useState(false);
   const [mostrarBuscarReserva, setMostrarBuscarReserva] = useState(false);
   const [cotizacionParaReserva, setCotizacionParaReserva] = useState(null);
 
-  // Cargar datos reales desde la API
   const recargarDatos = async () => {
     setRefreshCalKey(prev => prev + 1);
     try {
@@ -62,7 +67,7 @@ export default function App() {
       if (resFotos.success && resFotos.data?.length > 0) {
         setFotos(resFotos.data);
       }
-    } catch (err) {
+    } catch {
       console.warn('API no disponible temporalmente, utilizando datos iniciales cargados.');
     }
   };
@@ -78,10 +83,8 @@ export default function App() {
     }
   };
 
-  // Selección directa desde el calendario para cotizar/reservar
   const handleSeleccionarFechaTurnoDesdeCalendario = (fechaStr, turno) => {
     scrollToSection('cotizador');
-    // Pre-iniciar reserva
     setCotizacionParaReserva({
       fecha_evento: fechaStr,
       turno,
@@ -94,25 +97,21 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 selection:bg-brand-500 selection:text-white">
-      {/* Barra de Navegación */}
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-800 selection:bg-[#173B5E] selection:text-white">
+      {/* Header minimalista y sticky */}
       <Navbar
         onOpenAdmin={() => setMostrarAdmin(true)}
-        onOpenBuscarReserva={() => setMostrarBuscarReserva(true)}
         onScrollTo={scrollToSection}
       />
 
       <main className="flex-1">
-        {/* Portada / Hero */}
-        <Hero onScrollTo={scrollToSection} />
+        {/* Hero enfocado + Carrusel de Fotos Reales integrado */}
+        <Hero onScrollTo={scrollToSection} fotos={fotos} />
 
-        {/* Carrusel de Fotos */}
-        <CarruselFotos fotos={fotos} />
-
-        {/* Instalaciones: Pileta, Asador c/ Bacha, Horno Pizzero, Cancha, Baños Separados */}
+        {/* Grilla compacta: Todo incluido en tu reserva */}
         <Amenities />
 
-        {/* Cotizador y Presupuestador Interactivo con descarga PDF */}
+        {/* Presupuestador en Vivo con Sticky Bottom Bar en móvil */}
         <Cotizador
           turnos={turnos}
           productos={productos}
@@ -126,24 +125,21 @@ export default function App() {
           onSeleccionarFechaTurno={handleSeleccionarFechaTurnoDesdeCalendario}
         />
 
-        {/* Ubicación y Mapa de Google Maps */}
-        <section id="ubicacion" className="py-16 bg-white border-t border-slate-200">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="text-center max-w-2xl mx-auto mb-10">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-50 text-rose-600 text-xs font-bold uppercase tracking-wider mb-3">
-                <MapPin className="w-4 h-4 text-rose-500" />
-                Ubicación del Predio
-              </div>
-              <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight mb-3">
-                ¿Dónde está <span className="text-brand-600">RomaEventos</span>?
+        {/* Ubicación, WhatsApp Directo y Reglas Claras */}
+        <section id="ubicacion" className="py-12 sm:py-16 bg-white border-t border-slate-200">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6">
+            <div className="text-center max-w-xl mx-auto mb-8">
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-2">
+                Ubicación y Condiciones
               </h2>
-              <p className="text-sm sm:text-base text-slate-600">
-                Contamos con fácil acceso y terreno amplio para estacionamiento interno. Abrí la ubicación exacta en Google Maps para llegar directo.
+              <p className="text-sm text-slate-500">
+                Llegá directo con Google Maps o consultá al dueño por WhatsApp.
               </p>
             </div>
 
-            <div className="max-w-5xl mx-auto bg-slate-50 rounded-3xl border border-slate-200 overflow-hidden shadow-sm grid grid-cols-1 lg:grid-cols-12">
-              <div className="lg:col-span-7 h-72 sm:h-80 lg:h-auto min-h-[290px] bg-slate-200">
+            <div className="bg-[#F8FAFC] rounded-2xl border border-slate-200 overflow-hidden shadow-xs grid grid-cols-1 lg:grid-cols-12">
+              {/* Mapa Embebido */}
+              <div className="lg:col-span-7 h-64 sm:h-80 lg:h-auto min-h-[280px] bg-slate-200">
                 <iframe
                   title="Ubicación RomaEventos en Google Maps"
                   src="https://maps.google.com/maps?q=-26.9754829,-65.0447083&t=k&z=16&output=embed"
@@ -154,101 +150,85 @@ export default function App() {
                 />
               </div>
 
-              <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-between gap-5">
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2 text-slate-900 font-extrabold text-lg">
-                    <Navigation className="w-5 h-5 text-brand-500 shrink-0" />
-                    <span>Predio RomaEventos</span>
+              {/* Info + Acciones + Condiciones */}
+              <div className="lg:col-span-5 p-5 sm:p-7 flex flex-col justify-between gap-5">
+                <div className="space-y-4">
+                  <div>
+                    <h3 className="text-base font-extrabold text-[#173B5E]">
+                      Predio RomaEventos • Tucumán
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Coordenadas GPS: 26°58&apos;31.7&quot;S 65°02&apos;41.0&quot;W
+                    </p>
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                    Tucumán, Argentina. Acceso cómodo con amplio terreno propio para estacionamiento seguro durante todo tu evento.
-                  </p>
-                  <div className="p-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-500 space-y-1">
-                    <div><strong className="text-slate-700">Coordenadas GPS:</strong> 26°58&apos;31.7&quot;S 65°02&apos;41.0&quot;W</div>
-                    <div><strong className="text-slate-700">WhatsApp Dueño:</strong> +54 9 381 315-6458</div>
+
+                  {/* Condiciones de Reserva */}
+                  <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-2 text-xs text-slate-600">
+                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-[#173B5E]" />
+                      <span>Condiciones de Reserva</span>
+                    </div>
+                    <p>• <strong>Seña (30%):</strong> se abona en efectivo al dueño para confirmar y bloquear la fecha.</p>
+                    <p>• <strong>Cancelaciones:</strong> con un mínimo de 3 días (72 hs) de anticipación.</p>
+                    <p>• <strong>Garantía y horarios:</strong> depósito reembolsable al ingresar y cumplimiento del turno pactado.</p>
                   </div>
                 </div>
 
-                <a
-                  href={GOOGLE_MAPS_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full py-3.5 px-5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-extrabold text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 transition-all"
-                >
-                  <MapPin className="w-4 h-4" />
-                  <span>Abrir Ubicación en Google Maps</span>
-                  <ExternalLink className="w-4 h-4" />
-                </a>
+                {/* Botones directos: Google Maps + WhatsApp */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
+                  <a
+                    href={GOOGLE_MAPS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-3 px-4 rounded-2xl bg-[#173B5E] hover:bg-[#122f4b] text-white font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-2 transition-all"
+                  >
+                    <MapPin className="w-4 h-4" />
+                    <span>Abrir en Google Maps</span>
+                    <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+                  </a>
+
+                  <a
+                    href={WHATSAPP_DUENO_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-2 transition-all"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>WhatsApp Dueño (+54 9 381 315-6458)</span>
+                  </a>
+                </div>
               </div>
             </div>
           </div>
         </section>
       </main>
 
-      {/* Footer */}
-      <footer className="bg-slate-900 text-slate-400 py-12 border-t border-slate-800 text-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-8 pb-8 border-b border-slate-800">
-            <div>
-              <div className="flex items-center gap-2.5 text-white font-extrabold text-base mb-2.5">
-                <img
-                  src="/logofinal.png"
-                  alt="Logo RomaEventos"
-                  className="w-10 h-10 rounded-full object-cover border border-amber-300/40 shrink-0"
-                />
-                <span>RomaEventos</span>
-              </div>
-              <p className="text-slate-400 leading-relaxed mb-4">
-                Predio exclusivo para cumpleaños y reuniones particulares. Incluye pileta, baño de mujeres (3 cubículos c/ ducha), baño de varones aparte, asador c/ bacha, horno pizzero, cancha de fútbol, amplio estacionamiento, 100 sillas y 5 tablones.
-              </p>
-            </div>
-
-            <div>
-              <h4 className="text-white font-bold text-sm mb-3">Contacto & Ubicación</h4>
-              <ul className="space-y-2">
-                <li className="flex items-center gap-2">
-                  <Phone className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>WhatsApp Dueño: +54 9 381 315-6458</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <Mail className="w-4 h-4 text-sky-400 shrink-0" />
-                  <span>contacto@romaeventos.com</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <MapPin className="w-4 h-4 text-rose-400 shrink-0" />
-                  <a
-                    href={GOOGLE_MAPS_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="hover:text-white underline transition-colors"
-                  >
-                    Tucumán, Argentina (Ver en Google Maps)
-                  </a>
-                </li>
-              </ul>
-            </div>
-
-            <div>
-              <h4 className="text-white font-bold text-sm mb-3">Información Académica</h4>
-              <p className="leading-relaxed">
-                Proyecto desarrollado para la asignatura <strong>Habilitación Profesional 2026</strong>.
-              </p>
-              <p className="mt-1">
-                <strong>Alumna:</strong> Elisa Micaela Ferreyra
-              </p>
-              <p className="mt-1">
-                <strong>Institución:</strong> Universidad Tecnológica Nacional - Facultad Regional Tucumán (UTN-FRT).
-              </p>
-            </div>
+      {/* Footer compacto */}
+      <footer className="bg-[#173B5E] text-sky-100/80 py-8 text-xs pb-20 lg:pb-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/logofinal.png"
+              alt="Logo RomaEventos"
+              className="w-8 h-8 rounded-full object-cover border border-white/20"
+            />
+            <span>© 2026 <strong>RomaEventos</strong> • Habilitación Profesional UTN-FRT (Elisa Micaela Ferreyra)</span>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-slate-500">
-            <span>© 2026 RomaEventos. Todos los derechos reservados.</span>
+          <div className="flex items-center gap-4">
             <button
-              onClick={() => setMostrarAdmin(true)}
-              className="hover:text-white transition-colors underline"
+              type="button"
+              onClick={() => setMostrarBuscarReserva(true)}
+              className="hover:text-white underline transition-colors"
             >
-              Panel de Administración (Dueño)
+              Consultar mi reserva
+            </button>
+            <button
+              type="button"
+              onClick={() => setMostrarAdmin(true)}
+              className="hover:text-white underline transition-colors"
+            >
+              Panel Admin
             </button>
           </div>
         </div>

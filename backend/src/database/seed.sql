@@ -13,8 +13,8 @@ INSERT INTO turnos (nombre, hora_inicio, hora_fin, precio_base, descripcion, act
 
 -- 2. Mobiliario Adicional Alquilable (extra sobre las 100 sillas y 5 tablones ya incluidos)
 INSERT INTO productos_adicionales (nombre, descripcion, precio_unitario, stock_total, imagen_url, activo) VALUES
-('Sillas Plásticas Reforzadas (extra sobre las 100 incluidas)', 'Sillas apilables de polipropileno adicionales a las 100 sillas incluidas en el alquiler.', 450.00, 100, 'https://images.unsplash.com/photo-1503602642458-232111445657?auto=format&fit=crop&w=400&q=80', TRUE),
-('Tablones de Madera (extra sobre los 5 incluidos)', 'Tablones de madera maciza adicionales a los 5 tablones incluidos en el alquiler base.', 3800.00, 15, 'https://images.unsplash.com/photo-1530018607912-eff2daa1bac4?auto=format&fit=crop&w=400&q=80', TRUE);
+('Sillas Plásticas Reforzadas (extra sobre las 100 incluidas)', 'Sillas apilables de polipropileno adicionales a las 100 sillas incluidas en el alquiler.', 450.00, 100, '', TRUE),
+('Tablones de Madera (extra sobre los 5 incluidos)', 'Tablones de madera maciza adicionales a los 5 tablones incluidos en el alquiler base.', 3800.00, 15, '', TRUE);
 
 -- 3. Usuario Administrador / Dueño por Defecto (Email: admin@romaeventos.com | Password: Admin2026!)
 INSERT INTO usuarios (nombre, email, password_hash, telefono, dni, rol) VALUES
@@ -44,9 +44,6 @@ INSERT INTO movimientos_caja (tipo, categoria, descripcion, monto, metodo_pago, 
 INSERT INTO bloqueos_calendario (fecha, turno_id, motivo, usuario_id) VALUES
 (CURRENT_DATE + INTERVAL '2 days', 1, 'Mantenimiento preventivo de bombas y filtrado de pileta', 1);
 
--- 7. Fotos Iniciales del Carrusel
+-- 7. Fotos Iniciales del Carrusel (solo foto real del predio; el admin puede subir más desde el panel)
 INSERT INTO fotos_carrusel (titulo, descripcion, imagen_url, orden, activo) VALUES
-('Predio Principal RomaEventos', 'Vista integral del quincho, pileta, asador con bacha, horno pizzero y amplio terreno.', '/quincho.jpg', 1, TRUE),
-('Pileta de Uso Recreativo', 'Pileta incluida en el alquiler para disfrutar en familia.', 'https://images.unsplash.com/photo-1576013551627-0cc20b96c2a7?w=1200&auto=format&fit=crop&q=80', 2, TRUE),
-('Asador Techado con Bacha y Horno Pizzero', 'Sector de asador con bacha de agua y horno pizzero incluido.', 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=1200&auto=format&fit=crop&q=80', 3, TRUE),
-('Cancha de Fútbol & Estacionamiento Amplio', 'Cancha de césped natural y terreno amplio para estacionamiento.', 'https://images.unsplash.com/photo-1529900748604-07564a03e7a6?w=1200&auto=format&fit=crop&q=80', 4, TRUE);
+('Predio Principal RomaEventos', 'Vista integral del quincho, pileta, asador con bacha, horno pizzero y amplio terreno.', '/quincho.jpg', 1, TRUE);

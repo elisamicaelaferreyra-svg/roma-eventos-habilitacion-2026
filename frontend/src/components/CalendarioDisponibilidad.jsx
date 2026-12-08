@@ -90,55 +90,55 @@ export default function CalendarioDisponibilidad({ turnos, onSeleccionarFechaTur
   const hoyStr = new Date().toISOString().split('T')[0];
 
   return (
-    <section id="calendario" className="py-20 bg-slate-50 border-t border-slate-200">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <section id="calendario" className="py-12 sm:py-16 bg-[#F8FAFC] border-t border-slate-200">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6">
         {/* Header */}
-        <div className="text-center max-w-3xl mx-auto mb-12">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-50 text-sky-600 text-xs font-bold uppercase tracking-wider mb-3">
-            <CalendarIcon className="w-4 h-4 text-sky-500" />
-            Disponibilidad en Tiempo Real
-          </div>
-          <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-4">
-            Calendario de Turnos y Fechas
+        <div className="text-center max-w-2xl mx-auto mb-8">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-2">
+            Disponibilidad de Turnos
           </h2>
-          <p className="text-base text-slate-600">
-            Revisá qué días y turnos se encuentran libres. Hacé clic en cualquier turno disponible para iniciar tu presupuesto o reserva directamente.
+          <p className="text-sm text-slate-500">
+            Hacé clic en cualquier turno disponible para iniciar tu reserva.
           </p>
         </div>
 
         {/* Legend */}
-        <div className="flex flex-wrap items-center justify-center gap-6 mb-8 text-xs font-semibold text-slate-600">
+        <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6 mb-6 text-xs font-semibold text-slate-600">
           <div className="flex items-center gap-2">
-            <div className="w-3.5 h-3.5 rounded-md bg-emerald-500"></div>
-            <span>Disponible (Hacer clic para reservar)</span>
+            <div className="w-3 h-3 rounded-sm bg-emerald-500"></div>
+            <span>Disponible</span>
           </div>
           <div className="flex items-center gap-2">
-            <div className="w-3.5 h-3.5 rounded-md bg-rose-500"></div>
-            <span>Ocupado / Reservado</span>
+            <div className="w-3 h-3 rounded-sm bg-amber-400"></div>
+            <span>Pendiente</span>
           </div>
           <div className="flex items-center gap-2">
-            <div className="w-3.5 h-3.5 rounded-md bg-slate-400"></div>
-            <span>Mantenimiento / Bloqueado</span>
+            <div className="w-3 h-3 rounded-sm bg-rose-500"></div>
+            <span>Ocupado</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-3 h-3 rounded-sm bg-slate-400"></div>
+            <span>Mantenimiento</span>
           </div>
         </div>
 
         {/* Calendar Box */}
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden max-w-5xl mx-auto">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden max-w-5xl mx-auto">
           {/* Navigation Bar */}
-          <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+          <div className="px-5 py-3.5 bg-[#173B5E] text-white flex items-center justify-between">
             <button
               onClick={handleMesAnterior}
-              className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 transition-colors"
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 transition-colors"
               title="Mes Anterior"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
-            <h3 className="text-lg font-bold capitalize tracking-wide">
+            <h3 className="text-base sm:text-lg font-bold capitalize tracking-wide">
               {nombreMes} {anio}
             </h3>
             <button
               onClick={handleMesSiguiente}
-              className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 transition-colors"
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 transition-colors"
               title="Mes Siguiente"
             >
               <ChevronRight className="w-5 h-5" />
