@@ -102,7 +102,8 @@ const memoryDb = {
       usuario_id: 2,
       cliente_nombre: 'Carlos Gómez',
       cliente_email: 'carlos.gomez@gmail.com',
-      cliente_telefono: '381-444-9988',
+      cliente_telefono: '3814449988',
+      cliente_dni: '38765432',
       turno_id: 2,
       fecha_evento: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
       tipo_evento: 'Cumpleaños de 15',
@@ -112,6 +113,9 @@ const memoryDb = {
       total_general: 73500.00,
       monto_sena: 22050.00,
       estado: 'OCUPADO',
+      motivo_rechazo: null,
+      fecha_limite_sena: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      fecha_rechazo: null,
       observaciones: 'Evento familiar con uso de pileta, horno pizzero y asador.',
       adicionales: [
         { producto_id: 1, nombre: 'Sillas Plásticas Reforzadas (extra sobre las 100 incluidas)', cantidad: 30, precio_unitario: 450, subtotal: 13500 }
@@ -124,7 +128,8 @@ const memoryDb = {
       usuario_id: 2,
       cliente_nombre: 'Mariana López',
       cliente_email: 'mariana.lopez@gmail.com',
-      cliente_telefono: '381-678-1122',
+      cliente_telefono: '3816781122',
+      cliente_dni: '36541238',
       turno_id: 3,
       fecha_evento: new Date(Date.now() + 12 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
       tipo_evento: 'Reunión de Egresados',
@@ -134,23 +139,136 @@ const memoryDb = {
       total_general: 96400.00,
       monto_sena: 0.00,
       estado: 'PENDIENTE',
+      motivo_rechazo: null,
+      fecha_limite_sena: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      fecha_rechazo: null,
       observaciones: 'Requiere iluminación en asador y parque. Pendiente de pago de seña en efectivo.',
       adicionales: [
         { producto_id: 2, nombre: 'Tablones de Madera (extra sobre los 5 incluidos)', cantidad: 3, precio_unitario: 3800, subtotal: 11400 }
       ],
       created_at: new Date()
+    },
+    {
+      id: 3,
+      codigo_reserva: 'RES-2026-0995',
+      usuario_id: 2,
+      cliente_nombre: 'Federico Ruiz',
+      cliente_email: 'federico.ruiz@gmail.com',
+      cliente_telefono: '3815112233',
+      cliente_dni: '34987654',
+      turno_id: 2,
+      fecha_evento: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      tipo_evento: 'Cumpleaños Infantil',
+      cantidad_personas: 50,
+      total_quincho: 60000.00,
+      total_adicionales: 0.00,
+      total_general: 60000.00,
+      monto_sena: 60000.00,
+      estado: 'FINALIZADA',
+      motivo_rechazo: null,
+      fecha_limite_sena: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      fecha_rechazo: null,
+      observaciones: 'Evento realizado con normalidad. Depósito de garantía devuelto.',
+      adicionales: [],
+      created_at: new Date(Date.now() - 15 * 24 * 60 * 60 * 1000)
+    },
+    {
+      id: 4,
+      codigo_reserva: 'RES-2026-0998',
+      usuario_id: 2,
+      cliente_nombre: 'Sofía Medina',
+      cliente_email: 'sofia.medina@gmail.com',
+      cliente_telefono: '3814998877',
+      cliente_dni: '40112233',
+      turno_id: 1,
+      fecha_evento: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      tipo_evento: 'Bautismo',
+      cantidad_personas: 40,
+      total_quincho: 45000.00,
+      total_adicionales: 4500.00,
+      total_general: 49500.00,
+      monto_sena: 0.00,
+      estado: 'RECHAZADA',
+      motivo_rechazo: 'No abonó la seña en efectivo antes de la fecha límite establecida.',
+      fecha_limite_sena: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      fecha_rechazo: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
+      observaciones: 'Se liberó el turno por falta de seña.',
+      adicionales: [
+        { producto_id: 1, nombre: 'Sillas Plásticas Reforzadas (extra sobre las 100 incluidas)', cantidad: 10, precio_unitario: 450, subtotal: 4500 }
+      ],
+      created_at: new Date(Date.now() - 9 * 24 * 60 * 60 * 1000)
     }
   ],
   pagos: [
     {
       id: 1,
       reserva_id: 1,
-      monto: 25000.00,
-      metodo_pago: 'TRANSFERENCIA',
-      comprobante_ref: 'TRANSF-BANCARIA-88910',
+      monto: 22050.00,
+      metodo_pago: 'EFECTIVO',
+      comprobante_ref: 'SENA-EFECTIVO-001',
       fecha_pago: new Date().toISOString().split('T')[0],
       estado: 'APROBADO',
-      notas: 'Seña del 30% acreditada en cuenta.'
+      notas: 'Seña del 30% abonada en efectivo al dueño.'
+    },
+    {
+      id: 2,
+      reserva_id: 3,
+      monto: 60000.00,
+      metodo_pago: 'EFECTIVO',
+      comprobante_ref: 'SALDO-TOTAL-0995',
+      fecha_pago: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      estado: 'APROBADO',
+      notas: 'Pago completo de evento realizado.'
+    }
+  ],
+  movimientos_caja: [
+    {
+      id: 1,
+      tipo: 'INGRESO',
+      categoria: 'SENA_RESERVA',
+      descripcion: 'Seña en efectivo 30% - RES-2026-1001 (Carlos Gómez)',
+      monto: 22050.00,
+      metodo_pago: 'EFECTIVO',
+      reserva_id: 1,
+      fecha_movimiento: new Date().toISOString().split('T')[0],
+      usuario_id: 1,
+      created_at: new Date()
+    },
+    {
+      id: 2,
+      tipo: 'INGRESO',
+      categoria: 'SALDO_EVENTO',
+      descripcion: 'Cobro evento realizado - RES-2026-0995 (Federico Ruiz)',
+      monto: 60000.00,
+      metodo_pago: 'EFECTIVO',
+      reserva_id: 3,
+      fecha_movimiento: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      usuario_id: 1,
+      created_at: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000)
+    },
+    {
+      id: 3,
+      tipo: 'EGRESO',
+      categoria: 'GASTO_ROTURA',
+      descripcion: 'Reparación de grifería en bacha del asador',
+      monto: 8500.00,
+      metodo_pago: 'EFECTIVO',
+      reserva_id: null,
+      fecha_movimiento: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      usuario_id: 1,
+      created_at: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000)
+    },
+    {
+      id: 4,
+      tipo: 'EGRESO',
+      categoria: 'COMPRA_REPOSICION',
+      descripcion: 'Compra para reposición de 4 sillas plásticas reforzadas',
+      monto: 14000.00,
+      metodo_pago: 'EFECTIVO',
+      reserva_id: null,
+      fecha_movimiento: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      usuario_id: 1,
+      created_at: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000)
     }
   ],
   bloqueos_calendario: [

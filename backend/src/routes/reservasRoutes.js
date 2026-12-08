@@ -9,6 +9,10 @@ router.post('/', reservasController.crearReserva);
 // Cliente: Consultar por código único
 router.get('/codigo/:codigo', reservasController.getReservaPorCodigo);
 
+// Admin: Reportes y Seguimiento de Eventos (antes de /:id para evitar colisión)
+router.get('/reportes', authMiddleware, adminOnly, reservasController.getReportesReservas);
+router.get('/reportes/pdf', authMiddleware, adminOnly, reservasController.descargarPdfReportes);
+
 // Descargar comprobante oficial en PDF
 router.get('/:id/pdf', reservasController.descargarPdfReserva);
 

@@ -131,16 +131,44 @@ export const api = {
     });
     return res.json();
   },
-  actualizarEstadoReserva: async (id, estado) => {
+  actualizarEstadoReserva: async (id, estado, extra = {}) => {
     const res = await fetch(`${API_BASE}/reservas/${id}/estado`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
         ...getAuthHeader()
       },
-      body: JSON.stringify({ estado })
+      body: JSON.stringify({ estado, ...extra })
     });
     return res.json();
+  },
+  getReportesReservas: async ({ categoria = '', desde = '', hasta = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (categoria) params.append('categoria', categoria);
+    if (desde) params.append('desde', desde);
+    if (hasta) params.append('hasta', hasta);
+    const res = await fetch(`${API_BASE}/reservas/reportes?${params.toString()}`, {
+      headers: getAuthHeader()
+    });
+    return res.json();
+  },
+  descargarPdfReportes: async ({ categoria = '', desde = '', hasta = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (categoria) params.append('categoria', categoria);
+    if (desde) params.append('desde', desde);
+    if (hasta) params.append('hasta', hasta);
+    const res = await fetch(`${API_BASE}/reservas/reportes/pdf?${params.toString()}`, {
+      headers: getAuthHeader()
+    });
+    if (!res.ok) throw new Error('Error al descargar PDF de reporte');
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Reporte_Eventos_RomaEventos_${new Date().toISOString().slice(0, 10)}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   },
   registrarPago: async (reservaId, pagoData) => {
     const res = await fetch(`${API_BASE}/reservas/${reservaId}/pagos`, {
@@ -164,6 +192,93 @@ export const api = {
     document.body.appendChild(a);
     a.click();
     a.remove();
+  },
+
+  // Manejo de Caja (Ingresos y Egresos)
+  getCaja: async ({ tipo = '', categoria = '', metodo_pago = '', desde = '', hasta = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (tipo) params.append('tipo', tipo);
+    if (categoria) params.append('categoria', categoria);
+    if (metodo_pago) params.append('metodo_pago', metodo_pago);
+    if (desde) params.append('desde', desde);
+    if (hasta) params.append('hasta', hasta);
+    const res = await fetch(`${API_BASE}/caja?${params.toString()}`, {
+      headers: getAuthHeader()
+    });
+    return res.json();
+  },
+  crearMovimientoCaja: async (movData) => {
+    const res = await fetch(`${API_BASE}/caja`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeader()
+      },
+      body: JSON.stringify(movData)
+    });
+    return res.json();
+  },
+  eliminarMovimientoCaja: async (id) => {
+    const res = await fetch(`${API_BASE}/caja/${id}`, {
+      method: 'DELETE',
+      headers: getAuthHeader()
+    });
+    return res.json();
+  },
+  descargarPdfCaja: async ({ tipo = '', categoria = '', metodo_pago = '', desde = '', hasta = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (tipo) params.append('tipo', tipo);
+    if (categoria) params.append('categoria', categoria);
+    if (metodo_pago) params.append('metodo_pago', metodo_pago);
+    if (desde) params.append('desde', desde);
+    if (hasta) params.append('hasta', hasta);
+    const res = await fetch(`${API_BASE}/caja/pdf?${params.toString()}`, {
+      headers: getAuthHeader()
+    });
+    if (!res.ok) throw new Error('Error al descargar PDF de caja');
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Caja_RomaEventos_${new Date().toISOString().slice(0, 10)}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  },
+
+  // Backup y Restauración de Base de Datos
+  getBackupTablas: async () => {
+    const res = await fetch(`${API_BASE}/backup/tablas`, {
+      headers: getAuthHeader()
+    });
+    return res.json();
+  },
+  descargarBackup: async (formato = 'sql', tabla = 'TODAS') => {
+    const params = new URLSearchParams({ formato, tabla });
+    const res = await fetch(`${API_BASE}/backup/exportar?${params.toString()}`, {
+      headers: getAuthHeader()
+    });
+    if (!res.ok) throw new Error('Error al descargar el backup');
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const fechaTag = new Date().toISOString().slice(0, 10);
+    a.download = `Backup_RomaEventos_${tabla}_${fechaTag}.${formato}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  },
+  restaurarBackup: async (backupPayload) => {
+    const res = await fetch(`${API_BASE}/backup/restaurar`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeader()
+      },
+      body: JSON.stringify(backupPayload)
+    });
+    return res.json();
   },
 
   // Fotos Carrusel

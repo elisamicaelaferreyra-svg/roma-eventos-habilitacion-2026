@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { X, ShieldCheck, Clock, Package, Calendar, DollarSign, LogOut, Save, Plus, Trash2, CheckCircle2, AlertCircle, Image as ImageIcon, Lock, Upload } from 'lucide-react';
+import { X, ShieldCheck, Clock, Package, Calendar, DollarSign, LogOut, Save, Plus, Trash2, CheckCircle2, AlertCircle, Image as ImageIcon, Lock, Upload, Wallet, FileBarChart2, Database } from 'lucide-react';
 import { api } from '../services/api';
+import AdminReportesTab from './admin/AdminReportesTab';
+import AdminCajaTab from './admin/AdminCajaTab';
+import AdminBackupTab from './admin/AdminBackupTab';
 
 export default function AdminModal({ onClose, onDataUpdated }) {
   const [token, setToken] = useState(localStorage.getItem('token') || '');
@@ -44,6 +47,10 @@ export default function AdminModal({ onClose, onDataUpdated }) {
   const [montoPago, setMontoPago] = useState('');
   const [metodoPago, setMetodoPago] = useState('EFECTIVO');
   const [comprobanteRef, setComprobanteRef] = useState('');
+
+  // Rejection modal state
+  const [reservaRechazo, setReservaRechazo] = useState(null);
+  const [motivoRechazo, setMotivoRechazo] = useState('');
 
   // Cargar datos del Admin
   const cargarDatos = async () => {
@@ -150,17 +157,31 @@ export default function AdminModal({ onClose, onDataUpdated }) {
   };
 
   // Cambiar estado de una reserva
-  const handleCambiarEstado = async (reservaId, nuevoEstado) => {
+  const handleCambiarEstado = async (reservaId, nuevoEstado, extra = {}) => {
     try {
-      const res = await api.actualizarEstadoReserva(reservaId, nuevoEstado);
+      const res = await api.actualizarEstadoReserva(reservaId, nuevoEstado, extra);
       if (res.success) {
         setMensaje({ tipo: 'exito', texto: `Reserva actualizada a "${nuevoEstado}".` });
         cargarDatos();
         if (onDataUpdated) onDataUpdated();
+      } else {
+        setMensaje({ tipo: 'error', texto: res.message || 'No se pudo cambiar el estado.' });
       }
     } catch (err) {
       setMensaje({ tipo: 'error', texto: 'Error al cambiar estado.' });
     }
+  };
+
+  // Confirmar rechazo/cancelación con motivo obligatorio
+  const handleConfirmarRechazoSubmit = async (e) => {
+    e.preventDefault();
+    if (!reservaRechazo || !motivoRechazo.trim()) {
+      setMensaje({ tipo: 'error', texto: 'Debés escribir el motivo del rechazo o cancelación.' });
+      return;
+    }
+    await handleCambiarEstado(reservaRechazo.id, 'RECHAZADA', { motivo_rechazo: motivoRechazo.trim() });
+    setReservaRechazo(null);
+    setMotivoRechazo('');
   };
 
   // El dueño confirma que tiene la seña en efectivo en su poder y pasa el estado a RESERVADO
@@ -585,6 +606,33 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                 >
                   <Calendar className="w-4 h-4" />
                   Bloqueo de Fechas
+                </button>
+                <button
+                  onClick={() => setActiveTab('caja')}
+                  className={`pb-3 px-3 border-b-2 flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                    activeTab === 'caja' ? 'border-brand-500 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <Wallet className="w-4 h-4" />
+                  Manejo de Caja
+                </button>
+                <button
+                  onClick={() => setActiveTab('reportes')}
+                  className={`pb-3 px-3 border-b-2 flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                    activeTab === 'reportes' ? 'border-brand-500 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <FileBarChart2 className="w-4 h-4" />
+                  Reportes
+                </button>
+                <button
+                  onClick={() => setActiveTab('backup')}
+                  className={`pb-3 px-3 border-b-2 flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                    activeTab === 'backup' ? 'border-brand-500 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <Database className="w-4 h-4" />
+                  Backup BD
                 </button>
               </div>
 
@@ -1055,8 +1103,9 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                         <option value="PENDIENTE">Pendientes (Sin Seña)</option>
                         <option value="OCUPADO">Ocupadas (Fecha Bloqueada)</option>
                         <option value="RESERVADO">Reservadas (Seña Recibida)</option>
+                        <option value="FINALIZADA">Realizadas (Finalizadas)</option>
+                        <option value="RECHAZADA">Rechazadas</option>
                         <option value="CANCELADA">Canceladas</option>
-                        <option value="FINALIZADA">Finalizadas</option>
                       </select>
                     </div>
                   </div>
@@ -1154,17 +1203,30 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                                     type="button"
                                     onClick={() => setReservaPago(r)}
                                     className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded text-[11px]"
-                                    title="Registrar pago"
+                                    title="Registrar pago (también se suma en Caja)"
                                   >
                                     + Pago
                                   </button>
-                                  {r.estado !== 'CANCELADA' && (
+                                  {(esOcupado || esReservado) && (
                                     <button
                                       type="button"
-                                      onClick={() => handleCambiarEstado(r.id, 'CANCELADA')}
+                                      onClick={() => handleCambiarEstado(r.id, 'FINALIZADA')}
+                                      className="px-2 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold rounded text-[11px]"
+                                      title="Marcar evento como realizado"
+                                    >
+                                      Realizado
+                                    </button>
+                                  )}
+                                  {r.estado !== 'CANCELADA' && r.estado !== 'RECHAZADA' && r.estado !== 'FINALIZADA' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setReservaRechazo(r);
+                                        setMotivoRechazo('');
+                                      }}
                                       className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded text-[11px]"
                                     >
-                                      Cancelar
+                                      Rechazar
                                     </button>
                                   )}
                                 </td>
@@ -1262,9 +1324,96 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                   </div>
                 </div>
               )}
+
+              {/* TAB 5: MANEJO DE CAJA */}
+              {activeTab === 'caja' && (
+                <AdminCajaTab onMensaje={setMensaje} />
+              )}
+
+              {/* TAB 6: REPORTES Y SEGUIMIENTO DE EVENTOS */}
+              {activeTab === 'reportes' && (
+                <AdminReportesTab onMensaje={setMensaje} />
+              )}
+
+              {/* TAB 7: BACKUP Y RESTAURACIÓN DE BD */}
+              {activeTab === 'backup' && (
+                <AdminBackupTab
+                  onMensaje={setMensaje}
+                  onRestaurado={() => {
+                    cargarDatos();
+                    if (onDataUpdated) onDataUpdated();
+                  }}
+                />
+              )}
             </div>
           )}
         </div>
+
+        {/* Modal Emergente para Indicar Motivo de Rechazo / Cancelación */}
+        {reservaRechazo && (
+          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+              <h4 className="text-base font-extrabold text-slate-900 mb-1">
+                Rechazar / Cancelar Reserva
+              </h4>
+              <p className="text-xs text-slate-500 mb-3">
+                Reserva: <strong className="text-rose-600">{reservaRechazo.codigo_reserva}</strong> ({reservaRechazo.cliente_nombre})
+              </p>
+
+              <form onSubmit={handleConfirmarRechazoSubmit} className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1.5">Motivo rápido:</label>
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {[
+                      'No abonó la seña antes de la fecha límite',
+                      'Cliente canceló con menos de 3 días',
+                      'Datos inconsistentes o contacto inválido',
+                      'Fecha no disponible por fuerza mayor'
+                    ].map((txt) => (
+                      <button
+                        key={txt}
+                        type="button"
+                        onClick={() => setMotivoRechazo(txt)}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 font-semibold text-[11px] transition-colors text-left"
+                      >
+                        {txt}
+                      </button>
+                    ))}
+                  </div>
+
+                  <label className="block font-bold text-slate-700 mb-1">Motivo detallado (obligatorio para Reportes) *</label>
+                  <textarea
+                    rows="3"
+                    required
+                    placeholder="Escribí el motivo del rechazo o cancelación..."
+                    value={motivoRechazo}
+                    onChange={(e) => setMotivoRechazo(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-rose-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold"
+                  >
+                    Confirmar Rechazo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReservaRechazo(null);
+                      setMotivoRechazo('');
+                    }}
+                    className="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold"
+                  >
+                    Volver
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
 
         {/* Modal Emergente para Registrar Pago de Seña */}
         {reservaPago && (

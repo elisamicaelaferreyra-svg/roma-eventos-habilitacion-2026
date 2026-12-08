@@ -1,5 +1,5 @@
 const db = require('../config/db');
-const { generarPdfReserva } = require('../services/pdfService');
+const { generarPdfReserva, generarPdfReporteReservas } = require('../services/pdfService');
 
 // Crear solicitud de reserva (Cliente)
 exports.crearReserva = async (req, res) => {
@@ -331,23 +331,39 @@ exports.getReservas = async (req, res) => {
   }
 };
 
-// Cambiar estado de la reserva (Aprobar, Confirmar, Cancelar) - Rol: Administrador
+// Cambiar estado de la reserva (Ocupado, Reservado, Finalizada, Rechazada/Cancelada) - Rol: Administrador
 exports.actualizarEstado = async (req, res) => {
   try {
     const { id } = req.params;
-    const { estado } = req.body;
+    const { estado, motivo_rechazo, fecha_limite_sena } = req.body;
 
-    const validStates = ['PENDIENTE', 'PENDIENTE_SENA', 'RESERVADO', 'OCUPADO', 'CONFIRMADA', 'CANCELADA', 'FINALIZADA'];
+    const validStates = ['PENDIENTE', 'PENDIENTE_SENA', 'RESERVADO', 'OCUPADO', 'CONFIRMADA', 'CANCELADA', 'RECHAZADA', 'FINALIZADA'];
     if (!validStates.includes(estado)) {
       return res.status(400).json({ success: false, message: 'Estado inválido.' });
     }
 
+    if ((estado === 'RECHAZADA' || estado === 'CANCELADA') && (!motivo_rechazo || !String(motivo_rechazo).trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Debés indicar el motivo del rechazo o cancelación (ej. falta de pago de seña antes de la fecha límite).'
+      });
+    }
+
     let reservaActualizada;
+    const motivoFinal = (estado === 'RECHAZADA' || estado === 'CANCELADA') ? String(motivo_rechazo).trim() : null;
+    const fechaRechazo = (estado === 'RECHAZADA' || estado === 'CANCELADA') ? new Date() : null;
 
     if (db.isPostgresConnected()) {
+      await db.query(`ALTER TABLE reservas ADD COLUMN IF NOT EXISTS motivo_rechazo TEXT, ADD COLUMN IF NOT EXISTS fecha_limite_sena DATE, ADD COLUMN IF NOT EXISTS fecha_rechazo TIMESTAMPTZ;`).catch(() => {});
       const result = await db.query(`
-        UPDATE reservas SET estado = $1 WHERE id = $2 RETURNING *;
-      `, [estado, id]);
+        UPDATE reservas
+        SET estado = $1,
+            motivo_rechazo = COALESCE($2, motivo_rechazo),
+            fecha_rechazo = COALESCE($3, fecha_rechazo),
+            fecha_limite_sena = COALESCE($4, fecha_limite_sena)
+        WHERE id = $5
+        RETURNING *;
+      `, [estado, motivoFinal, fechaRechazo, fecha_limite_sena || null, id]);
       if (result.rowCount === 0) {
         return res.status(404).json({ success: false, message: 'Reserva no encontrada.' });
       }
@@ -358,6 +374,13 @@ exports.actualizarEstado = async (req, res) => {
         return res.status(404).json({ success: false, message: 'Reserva no encontrada.' });
       }
       r.estado = estado;
+      if (motivoFinal) {
+        r.motivo_rechazo = motivoFinal;
+        r.fecha_rechazo = fechaRechazo;
+      }
+      if (fecha_limite_sena) {
+        r.fecha_limite_sena = fecha_limite_sena;
+      }
       reservaActualizada = r;
     }
 
@@ -372,7 +395,7 @@ exports.actualizarEstado = async (req, res) => {
   }
 };
 
-// Registrar pago o seña a una reserva - Rol: Administrador
+// Registrar pago o seña a una reserva (e imputarlo automáticamente en Caja) - Rol: Administrador
 exports.registrarPago = async (req, res) => {
   try {
     const { id } = req.params;
@@ -382,8 +405,14 @@ exports.registrarPago = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Monto y método de pago son obligatorios.' });
     }
 
+    const montoNum = parseFloat(monto);
+    if (isNaN(montoNum) || montoNum <= 0) {
+      return res.status(400).json({ success: false, message: 'El monto debe ser mayor a 0.' });
+    }
+
     let nuevoPago;
     let reservaActualizada;
+    const hoy = new Date().toISOString().split('T')[0];
 
     if (db.isPostgresConnected()) {
       // Insertar pago
@@ -391,18 +420,48 @@ exports.registrarPago = async (req, res) => {
         INSERT INTO pagos (reserva_id, monto, metodo_pago, comprobante_ref, notas)
         VALUES ($1, $2, $3, $4, $5)
         RETURNING *;
-      `, [id, monto, metodo_pago, comprobante_ref, notas]);
+      `, [id, montoNum, metodo_pago, comprobante_ref, notas]);
       nuevoPago = pRes.rows[0];
 
-      // Actualizar monto_sena en reserva y pasar a RESERVADO cuando el dueño recibe la seña en efectivo
+      // Actualizar monto_sena en reserva y pasar a RESERVADO si estaba pendiente
       const rRes = await db.query(`
         UPDATE reservas 
         SET monto_sena = COALESCE(monto_sena, 0) + $1,
             estado = CASE WHEN estado IN ('PENDIENTE', 'PENDIENTE_SENA') THEN 'RESERVADO' ELSE estado END
         WHERE id = $2
         RETURNING *;
-      `, [monto, id]);
+      `, [montoNum, id]);
       reservaActualizada = rRes.rows[0];
+
+      // Registrar ingreso automáticamente en movimientos_caja
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS movimientos_caja (
+          id SERIAL PRIMARY KEY,
+          tipo VARCHAR(20) NOT NULL,
+          categoria VARCHAR(50) NOT NULL,
+          descripcion TEXT NOT NULL,
+          monto DECIMAL(12,2) NOT NULL,
+          metodo_pago VARCHAR(40) NOT NULL DEFAULT 'EFECTIVO',
+          reserva_id INT REFERENCES reservas(id) ON DELETE SET NULL,
+          fecha_movimiento DATE NOT NULL DEFAULT CURRENT_DATE,
+          usuario_id INT REFERENCES usuarios(id) ON DELETE SET NULL,
+          created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+        );
+      `).catch(() => {});
+
+      const catCaja = Number(reservaActualizada.monto_sena || 0) >= Number(reservaActualizada.total_general || 0) ? 'SALDO_EVENTO' : 'SENA_RESERVA';
+      await db.query(`
+        INSERT INTO movimientos_caja (tipo, categoria, descripcion, monto, metodo_pago, reserva_id, fecha_movimiento, usuario_id)
+        VALUES ('INGRESO', $1, $2, $3, $4, $5, $6, $7);
+      `, [
+        catCaja,
+        `Cobro de reserva ${reservaActualizada.codigo_reserva} (${comprobante_ref || metodo_pago})`,
+        montoNum,
+        metodo_pago,
+        reservaActualizada.id,
+        hoy,
+        req.user ? req.user.id : null
+      ]);
     } else {
       const r = db.memoryDb.reservas.find(item => item.id === parseInt(id, 10));
       if (!r) {
@@ -412,31 +471,128 @@ exports.registrarPago = async (req, res) => {
       nuevoPago = {
         id: db.memoryDb.pagos.length + 1,
         reserva_id: parseInt(id, 10),
-        monto: parseFloat(monto),
+        monto: montoNum,
         metodo_pago,
         comprobante_ref: comprobante_ref || '',
-        fecha_pago: new Date().toISOString().split('T')[0],
+        fecha_pago: hoy,
         estado: 'APROBADO',
         notas: notas || ''
       };
       db.memoryDb.pagos.push(nuevoPago);
 
-      r.monto_sena = (r.monto_sena || 0) + parseFloat(monto);
+      r.monto_sena = (r.monto_sena || 0) + montoNum;
       if (['PENDIENTE', 'PENDIENTE_SENA'].includes(r.estado)) {
         r.estado = 'RESERVADO';
       }
       reservaActualizada = r;
+
+      if (!db.memoryDb.movimientos_caja) db.memoryDb.movimientos_caja = [];
+      const nextCajaId = db.memoryDb.movimientos_caja.reduce((max, item) => Math.max(max, item.id || 0), 0) + 1;
+      const catCaja = Number(r.monto_sena || 0) >= Number(r.total_general || 0) ? 'SALDO_EVENTO' : 'SENA_RESERVA';
+      db.memoryDb.movimientos_caja.push({
+        id: nextCajaId,
+        tipo: 'INGRESO',
+        categoria: catCaja,
+        descripcion: `Cobro reserva ${r.codigo_reserva} - ${r.cliente_nombre} (${metodo_pago})`,
+        monto: montoNum,
+        metodo_pago,
+        reserva_id: r.id,
+        fecha_movimiento: hoy,
+        usuario_id: req.user ? req.user.id : 1,
+        created_at: new Date()
+      });
     }
 
     return res.json({
       success: true,
-      message: 'Pago registrado con éxito y reserva actualizada.',
+      message: 'Pago registrado con éxito en la reserva y en Caja.',
       pago: nuevoPago,
       reserva: reservaActualizada
     });
   } catch (error) {
     console.error('Error al registrar pago:', error);
     return res.status(500).json({ success: false, message: 'Error al registrar pago.' });
+  }
+};
+
+async function construirReporteReservas(queryParams) {
+  const { categoria, desde, hasta } = queryParams;
+  let todas = [];
+
+  if (db.isPostgresConnected()) {
+    const sql = `
+      SELECT r.*, u.nombre AS cliente_nombre, u.email AS cliente_email, u.telefono AS cliente_telefono,
+             t.nombre AS turno_nombre
+      FROM reservas r
+      LEFT JOIN usuarios u ON r.usuario_id = u.id
+      JOIN turnos t ON r.turno_id = t.id
+      ORDER BY r.fecha_evento DESC, r.id DESC;
+    `;
+    const result = await db.query(sql);
+    todas = result.rows;
+  } else {
+    todas = db.memoryDb.reservas.map(r => {
+      const t = db.memoryDb.turnos.find(tu => tu.id === r.turno_id) || {};
+      return { ...r, turno_nombre: t.nombre };
+    }).sort((a, b) => String(b.fecha_evento).localeCompare(String(a.fecha_evento)));
+  }
+
+  const resumen = {
+    total: todas.length,
+    en_curso: todas.filter(r => ['OCUPADO', 'RESERVADO', 'CONFIRMADA', 'PENDIENTE', 'PENDIENTE_SENA'].includes(r.estado)).length,
+    pendientes: todas.filter(r => ['PENDIENTE', 'PENDIENTE_SENA'].includes(r.estado)).length,
+    realizados: todas.filter(r => r.estado === 'FINALIZADA').length,
+    rechazados: todas.filter(r => ['RECHAZADA', 'CANCELADA'].includes(r.estado)).length,
+    total_senas: todas.reduce((acc, r) => acc + (parseFloat(r.monto_sena) || 0), 0),
+    total_facturado: todas
+      .filter(r => !['RECHAZADA', 'CANCELADA'].includes(r.estado))
+      .reduce((acc, r) => acc + (parseFloat(r.total_general) || 0), 0)
+  };
+
+  let filtradas = [...todas];
+  if (categoria === 'EN_CURSO') {
+    filtradas = filtradas.filter(r => ['OCUPADO', 'RESERVADO', 'CONFIRMADA', 'PENDIENTE', 'PENDIENTE_SENA'].includes(r.estado));
+  } else if (categoria === 'PENDIENTES') {
+    filtradas = filtradas.filter(r => ['PENDIENTE', 'PENDIENTE_SENA'].includes(r.estado));
+  } else if (categoria === 'REALIZADOS') {
+    filtradas = filtradas.filter(r => r.estado === 'FINALIZADA');
+  } else if (categoria === 'RECHAZADOS') {
+    filtradas = filtradas.filter(r => ['RECHAZADA', 'CANCELADA'].includes(r.estado));
+  }
+
+  if (desde) {
+    filtradas = filtradas.filter(r => String(r.fecha_evento).slice(0, 10) >= desde);
+  }
+  if (hasta) {
+    filtradas = filtradas.filter(r => String(r.fecha_evento).slice(0, 10) <= hasta);
+  }
+
+  return {
+    resumen,
+    reservas: filtradas,
+    filtros: { categoria: categoria || 'TODOS', desde, hasta }
+  };
+}
+
+// Reportes y seguimiento de eventos (Admin)
+exports.getReportesReservas = async (req, res) => {
+  try {
+    const data = await construirReporteReservas(req.query);
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error('Error al generar reporte de eventos:', error);
+    return res.status(500).json({ success: false, message: 'Error al generar el reporte de eventos.' });
+  }
+};
+
+// Descargar Reporte de Eventos en PDF (Admin)
+exports.descargarPdfReportes = async (req, res) => {
+  try {
+    const data = await construirReporteReservas(req.query);
+    generarPdfReporteReservas(data, res);
+  } catch (error) {
+    console.error('Error al generar PDF de reporte:', error);
+    return res.status(500).json({ success: false, message: 'Error al generar PDF de reporte.' });
   }
 };
 

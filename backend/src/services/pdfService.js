@@ -182,7 +182,152 @@ function generarPdfReserva(reserva, res) {
   doc.end();
 }
 
+/**
+ * Genera el PDF de Reporte y Seguimiento de Eventos (Realizados, En Curso, Pendientes y Rechazados)
+ */
+function generarPdfReporteReservas(reporteData, res) {
+  const { resumen, reservas, filtros } = reporteData;
+  const doc = new PDFDocument({ margin: 40, size: 'A4' });
+
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename=Reporte_Eventos_RomaEventos_${new Date().toISOString().slice(0, 10)}.pdf`);
+  doc.pipe(res);
+
+  // Encabezado
+  doc.rect(40, 40, 515, 60).fill('#1F4E79');
+  doc.fillColor('#FFFFFF').fontSize(16).font('Helvetica-Bold').text('RomaEventos - REPORTE Y SEGUIMIENTO DE EVENTOS', 55, 52);
+  doc.fontSize(9).font('Helvetica').text(`Generado el: ${new Date().toLocaleDateString('es-AR')}  |  Filtro: ${filtros?.categoria || 'TODOS'}  ${filtros?.desde ? `| Desde: ${filtros.desde}` : ''}  ${filtros?.hasta ? `Hasta: ${filtros.hasta}` : ''}`, 55, 76);
+
+  // Tarjetas de Resumen
+  const cards = [
+    { label: 'Total', val: resumen.total, color: '#1F4E79' },
+    { label: 'En Curso / Ocup.', val: resumen.en_curso, color: '#2E75B6' },
+    { label: 'Pendientes', val: resumen.pendientes, color: '#D97706' },
+    { label: 'Realizados', val: resumen.realizados, color: '#15803D' },
+    { label: 'Rechazados', val: resumen.rechazados, color: '#B91C1C' }
+  ];
+
+  let cardX = 40;
+  cards.forEach((c) => {
+    doc.rect(cardX, 112, 97, 42).fill('#F2F4F8');
+    doc.fillColor('#595959').fontSize(7.5).font('Helvetica-Bold').text(c.label.toUpperCase(), cardX + 6, 118, { width: 85, align: 'center' });
+    doc.fillColor(c.color).fontSize(14).font('Helvetica-Bold').text(String(c.val || 0), cardX + 6, 132, { width: 85, align: 'center' });
+    cardX += 104;
+  });
+
+  // Cabecera de tabla
+  let y = 170;
+  doc.rect(40, y, 515, 20).fill('#1F4E79');
+  doc.fillColor('#FFFFFF').fontSize(8).font('Helvetica-Bold');
+  doc.text('Código', 45, y + 6);
+  doc.text('Cliente / Evento', 115, y + 6);
+  doc.text('Fecha / Turno', 235, y + 6);
+  doc.text('Estado', 315, y + 6);
+  doc.text('Total', 385, y + 6);
+  doc.text('Motivo Rechazo / Obs.', 440, y + 6);
+
+  y += 24;
+  doc.fontSize(7.5).font('Helvetica');
+
+  if (!reservas || reservas.length === 0) {
+    doc.fillColor('#595959').text('No hay eventos registrados para los filtros seleccionados.', 45, y);
+  } else {
+    reservas.forEach((r, idx) => {
+      if (y > 750) {
+        doc.addPage();
+        y = 50;
+      }
+      if (idx % 2 === 1) {
+        doc.rect(40, y - 3, 515, 24).fill('#F8FAFC');
+      }
+      doc.fillColor('#1F4E79').font('Helvetica-Bold').text(r.codigo_reserva || '-', 45, y, { width: 65 });
+      doc.fillColor('#262626').font('Helvetica').text(`${r.cliente_nombre || '-'}\n${r.tipo_evento || ''}`, 115, y, { width: 115 });
+      doc.text(`${String(r.fecha_evento || '').slice(0, 10)}\n${r.turno_nombre || ''}`, 235, y, { width: 75 });
+      doc.font('Helvetica-Bold').text(r.estado || '-', 315, y, { width: 65 });
+      doc.font('Helvetica').text(`$${Number(r.total_general || 0).toLocaleString('es-AR')}`, 385, y, { width: 52 });
+      const motivoTxt = r.motivo_rechazo ? `RECHAZO: ${r.motivo_rechazo}` : (r.observaciones || '-');
+      doc.fillColor(r.motivo_rechazo ? '#B91C1C' : '#595959').text(motivoTxt.slice(0, 75), 440, y, { width: 112 });
+      y += 26;
+    });
+  }
+
+  doc.end();
+}
+
+/**
+ * Genera el PDF de Administración de Caja (Ingresos, Egresos por Roturas/Reposición y Saldo Neto)
+ */
+function generarPdfCaja(cajaData, res) {
+  const { resumen, movimientos, filtros } = cajaData;
+  const doc = new PDFDocument({ margin: 40, size: 'A4' });
+
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename=Caja_RomaEventos_${new Date().toISOString().slice(0, 10)}.pdf`);
+  doc.pipe(res);
+
+  // Encabezado
+  doc.rect(40, 40, 515, 60).fill('#1F4E79');
+  doc.fillColor('#FFFFFF').fontSize(16).font('Helvetica-Bold').text('RomaEventos - RESUMEN Y CIERRE DE CAJA', 55, 52);
+  doc.fontSize(9).font('Helvetica').text(`Fecha de emisión: ${new Date().toLocaleDateString('es-AR')}  |  Tipo: ${filtros?.tipo || 'TODOS'}  ${filtros?.desde ? `| Desde: ${filtros.desde}` : ''}  ${filtros?.hasta ? `Hasta: ${filtros.hasta}` : ''}`, 55, 76);
+
+  // Tarjetas Totales
+  const boxes = [
+    { label: 'Total Cobrado (Ingresos)', val: `$${Number(resumen.total_ingresos || 0).toLocaleString('es-AR')}`, color: '#15803D', bg: '#ECFDF5' },
+    { label: 'Total Gastos (Roturas / Rep.)', val: `$${Number(resumen.total_egresos || 0).toLocaleString('es-AR')}`, color: '#B91C1C', bg: '#FEF2F2' },
+    { label: 'Saldo Neto en Caja', val: `$${Number(resumen.saldo_neto || 0).toLocaleString('es-AR')}`, color: '#1F4E79', bg: '#EFF6FF' }
+  ];
+
+  let bx = 40;
+  boxes.forEach((b) => {
+    doc.rect(bx, 112, 165, 46).fill(b.bg);
+    doc.fillColor('#475569').fontSize(8).font('Helvetica-Bold').text(b.label, bx + 8, 119, { width: 149 });
+    doc.fillColor(b.color).fontSize(13).font('Helvetica-Bold').text(b.val, bx + 8, 134, { width: 149 });
+    bx += 175;
+  });
+
+  // Cabecera de tabla
+  let y = 175;
+  doc.rect(40, y, 515, 20).fill('#1F4E79');
+  doc.fillColor('#FFFFFF').fontSize(8).font('Helvetica-Bold');
+  doc.text('Fecha', 45, y + 6);
+  doc.text('Tipo', 105, y + 6);
+  doc.text('Categoría', 155, y + 6);
+  doc.text('Descripción / Concepto', 250, y + 6);
+  doc.text('Método', 430, y + 6);
+  doc.text('Monto', 490, y + 6);
+
+  y += 24;
+  doc.fontSize(7.5).font('Helvetica');
+
+  if (!movimientos || movimientos.length === 0) {
+    doc.fillColor('#595959').text('No hay movimientos de caja en el período seleccionado.', 45, y);
+  } else {
+    movimientos.forEach((m, idx) => {
+      if (y > 750) {
+        doc.addPage();
+        y = 50;
+      }
+      if (idx % 2 === 1) {
+        doc.rect(40, y - 3, 515, 20).fill('#F8FAFC');
+      }
+      const esIngreso = m.tipo === 'INGRESO';
+      doc.fillColor('#262626').font('Helvetica').text(String(m.fecha_movimiento || '').slice(0, 10), 45, y);
+      doc.fillColor(esIngreso ? '#15803D' : '#B91C1C').font('Helvetica-Bold').text(m.tipo, 105, y);
+      doc.fillColor('#262626').font('Helvetica').text(m.categoria || '-', 155, y, { width: 90 });
+      doc.text(String(m.descripcion || '-').slice(0, 65), 250, y, { width: 175 });
+      doc.text(m.metodo_pago || 'EFECTIVO', 430, y, { width: 55 });
+      doc.fillColor(esIngreso ? '#15803D' : '#B91C1C').font('Helvetica-Bold')
+        .text(`${esIngreso ? '+' : '-'}$${Number(m.monto || 0).toLocaleString('es-AR')}`, 488, y, { width: 65 });
+      y += 22;
+    });
+  }
+
+  doc.end();
+}
+
 module.exports = {
   generarPdfPresupuesto,
-  generarPdfReserva
+  generarPdfReserva,
+  generarPdfReporteReservas,
+  generarPdfCaja
 };

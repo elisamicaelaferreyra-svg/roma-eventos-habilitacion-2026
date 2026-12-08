@@ -9,6 +9,8 @@ const presupuestosRoutes = require('./routes/presupuestosRoutes');
 const calendarioRoutes = require('./routes/calendarioRoutes');
 const reservasRoutes = require('./routes/reservasRoutes');
 const fotosRoutes = require('./routes/fotosRoutes');
+const cajaRoutes = require('./routes/cajaRoutes');
+const backupRoutes = require('./routes/backupRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -32,6 +34,8 @@ app.use('/api/presupuestos', presupuestosRoutes);
 app.use('/api/calendario', calendarioRoutes);
 app.use('/api/reservas', reservasRoutes);
 app.use('/api/fotos', fotosRoutes);
+app.use('/api/caja', cajaRoutes);
+app.use('/api/backup', backupRoutes);
 
 // Endpoint de salud
 app.get('/api/health', (req, res) => {

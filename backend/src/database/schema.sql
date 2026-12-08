@@ -63,7 +63,10 @@ CREATE TABLE reservas (
     total_general DECIMAL(10,2) NOT NULL CHECK (total_general >= 0),
     monto_sena DECIMAL(10,2) DEFAULT 0.00 CHECK (monto_sena >= 0),
     estado VARCHAR(30) NOT NULL DEFAULT 'PENDIENTE' 
-        CHECK (estado IN ('PENDIENTE', 'RESERVADO', 'OCUPADO', 'CONFIRMADA', 'CANCELADA', 'FINALIZADA')),
+        CHECK (estado IN ('PENDIENTE', 'RESERVADO', 'OCUPADO', 'CONFIRMADA', 'CANCELADA', 'RECHAZADA', 'FINALIZADA')),
+    motivo_rechazo TEXT,
+    fecha_limite_sena DATE,
+    fecha_rechazo TIMESTAMPTZ,
     observaciones TEXT,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
@@ -137,8 +140,23 @@ CREATE TABLE fotos_carrusel (
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 11. TABLA: movimientos_caja (Administración de Caja: ingresos, gastos por rotura y reposición)
+CREATE TABLE movimientos_caja (
+    id SERIAL PRIMARY KEY,
+    tipo VARCHAR(20) NOT NULL CHECK (tipo IN ('INGRESO', 'EGRESO')),
+    categoria VARCHAR(50) NOT NULL,
+    descripcion TEXT NOT NULL,
+    monto DECIMAL(12,2) NOT NULL CHECK (monto > 0),
+    metodo_pago VARCHAR(40) NOT NULL DEFAULT 'EFECTIVO',
+    reserva_id INT REFERENCES reservas(id) ON DELETE SET NULL,
+    fecha_movimiento DATE NOT NULL DEFAULT CURRENT_DATE,
+    usuario_id INT REFERENCES usuarios(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Índices de optimización de rendimiento
 CREATE INDEX idx_reservas_fecha_turno ON reservas(fecha_evento, turno_id);
 CREATE INDEX idx_bloqueos_fecha ON bloqueos_calendario(fecha);
 CREATE INDEX idx_reservas_codigo ON reservas(codigo_reserva);
 CREATE INDEX idx_presupuestos_codigo ON presupuestos(codigo_presupuesto);
+CREATE INDEX idx_caja_fecha ON movimientos_caja(fecha_movimiento);

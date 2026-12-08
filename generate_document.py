@@ -239,6 +239,9 @@ def create_full_document(output_filename):
         ("        - RF6: Módulo de Calendario de Disponibilidad y Turnos", "15"),
         ("        - RF7: Módulo de Solicitud de Reserva y Emisión de Voucher", "16"),
         ("        - RF8: Módulo de Administración, Control de Estados y Bloqueos", "16"),
+        ("        - RF9: Módulo de Reportes y Seguimiento de Eventos", "17"),
+        ("        - RF10: Módulo de Administración de Caja (Ingresos y Gastos)", "17"),
+        ("        - RF11: Módulo de Backup y Restauración de Base de Datos", "17"),
         ("    Requisitos No Funcionales (RNF)", "17"),
         ("        - RNF1: Rendimiento y Eficiencia", "17"),
         ("        - RNF2: Seguridad y Protección de Datos", "17"),
@@ -251,7 +254,7 @@ def create_full_document(output_filename):
         ("        - Funciones y Privilegios del Rol Cliente / Visitante", "20"),
         ("Modelo de Datos y Base de Datos (PostgreSQL)", "21"),
         ("    Justificación Técnica del Modelo Relacional en PostgreSQL", "21"),
-        ("    Diccionario de Datos Detallado (8 Tablas Relacionales)", "22"),
+        ("    Diccionario de Datos Detallado (11 Tablas Relacionales)", "22"),
         ("        - Tabla 1: usuarios", "22"),
         ("        - Tabla 2: turnos", "23"),
         ("        - Tabla 3: productos_adicionales", "23"),
@@ -261,6 +264,8 @@ def create_full_document(output_filename):
         ("        - Tabla 7: bloqueos_calendario", "26"),
         ("        - Tabla 8: presupuestos", "26"),
         ("        - Tabla 9: detalle_presupuesto_adicionales", "27"),
+        ("        - Tabla 10: fotos_carrusel", "27"),
+        ("        - Tabla 11: movimientos_caja", "28"),
         ("    Diagrama Entidad-Relación y Cardinalidades", "28"),
         ("    Scripts DDL SQL para Creación de Base de Datos en PostgreSQL", "29"),
         ("    Scripts DML para Carga de Datos Semilla (Seed Data Inicial)", "32"),
@@ -315,7 +320,10 @@ def create_full_document(output_filename):
     add_bullet("Visualización de fechas y turnos disponibles, ocupados y bloqueados por mantenimiento.", bold_prefix="3. Módulo Calendario de Disponibilidad: ")
     add_bullet("Formulario de solicitud formal de reserva, validación de datos de contacto y generación de comprobante oficial con código único en PDF.", bold_prefix="4. Módulo de Reservas y Clientes: ")
     add_bullet("ABM de elementos alquilables (sillas, mesas, tablones) con control de stock para prevenir sobreasignación.", bold_prefix="5. Módulo de Inventario de Utilería: ")
-    add_bullet("Panel seguro para inicio de sesión de administradores, edición de precios y horarios de turnos, confirmación/cancelación de reservas y registro de señas/pagos.", bold_prefix="6. Módulo Backoffice de Administración: ")
+    add_bullet("Panel seguro para inicio de sesión de administradores, edición de precios y horarios de turnos, gestión de galería, reporte de eventos y control de caja.", bold_prefix="6. Módulo Backoffice de Administración: ")
+    add_bullet("Seguimiento integral de eventos realizados, en curso, pendientes y rechazados con motivo obligatorio y exportación a PDF.", bold_prefix="7. Módulo de Reportes y Seguimiento: ")
+    add_bullet("Control financiero de ingresos (señas/saldos) y egresos (gastos por rotura de elementos y compra para reposición) con filtros por día, semana, mes y rango.", bold_prefix="8. Módulo de Administración de Caja: ")
+    add_bullet("Exportación de copias de seguridad completas o por tabla en formatos .SQL y .JSON, más restauración ante fallas o incidentes.", bold_prefix="9. Módulo de Backup y Recuperación de BD: ")
 
     doc.add_page_break()
 
@@ -469,7 +477,7 @@ def create_full_document(output_filename):
     add_bullet("El sistema debe permitir al Administrador bloquear manualmente fechas o turnos específicos por razones de mantenimiento, uso particular o feriados cerrados.", bold_prefix="RF6.3 (Bloqueos Manuales): ")
 
     add_h3("RF7: Módulo de Solicitud de Reserva, Notificación por WhatsApp y Reglamento")
-    add_bullet("El usuario debe poder formalizar la reserva completando sus datos de contacto: Nombre y Apellido, DNI, Teléfono y Correo Electrónico.", bold_prefix="RF7.1 (Captura de Datos del Cliente): ")
+    add_bullet("El usuario debe poder formalizar la reserva completando sus datos de contacto: Nombre y Apellido, DNI (7-8 dígitos), Teléfono (sin letras, 10-13 dígitos) y Correo Electrónico válido, con validación instantánea campo por campo que impide avanzar hasta corregir un dato inválido.", bold_prefix="RF7.1 (Captura y Validación Instantánea de Datos del Cliente): ")
     add_bullet("El usuario debe indicar el tipo de evento social y la cantidad estimada de invitados.", bold_prefix="RF7.2 (Detalles del Evento): ")
     add_bullet("Antes de enviar la solicitud, el sistema debe presentar en pantalla el Reglamento de Uso y Convivencia de 'RomaEventos' con aceptación obligatoria mediante casilla de verificación (checkbox). El reglamento establece: 1) Los daños al predio o mobiliario corren por cuenta y cargo exclusivo del cliente; 2) Las cancelaciones deben notificarse con al menos 3 días (72 hs) de anticipación; 3) Se requiere un depósito de garantía reembolsable al check-in; 4) Cumplimiento estricto de los horarios de ingreso y salida del turno contratado.", bold_prefix="RF7.3 (Reglamento de Uso y Aceptación Obligatoria): ")
     add_bullet("Al confirmar la solicitud, el sistema genera y descarga automáticamente el Documento Oficial de Reserva en PDF con la información completa, y abre la notificación por WhatsApp con todos los detalles al número telefónico del dueño (3813156458), facilitando adjuntar el comprobante para coordinar el pago de la seña en efectivo.", bold_prefix="RF7.4 (Generación de Documento y Notificación Directa por WhatsApp al Dueño): ")
@@ -480,6 +488,20 @@ def create_full_document(output_filename):
     add_bullet("El Administrador debe poder visualizar rápidamente todas las reservas en estado 'PENDIENTE' y filtrar por 'OCUPADO', 'RESERVADO', 'CANCELADA' y 'FINALIZADA'.", bold_prefix="RF8.2 (Monitoreo de Reservas Pendientes): ")
     add_bullet("El dueño o administrador, desde la lista de reservas pendientes, puede cambiar manualmente el estado a 'OCUPADO' (o 'RESERVADO' al cobrar la seña en efectivo), bloqueando automáticamente la fecha y el turno en el calendario para evitar que nadie más pueda reservarla.", bold_prefix="RF8.3 (Pase a OCUPADO y Bloqueo de Fecha): ")
     add_bullet("El Administrador debe poder gestionar (agregar, editar, ocultar o eliminar) las fotografías del carrusel público, además de modificar tarifas, horarios y stock adicional.", bold_prefix="RF8.4 (Gestión de Fotos del Carrusel y Tarifas): ")
+
+    add_h3("RF9: Módulo de Reportes, Seguimiento de Eventos y Motivos de Rechazo")
+    add_bullet("El sistema debe ofrecer un panel de reportes con contadores y filtros para dar seguimiento a eventos en curso, pendientes, realizados y rechazados/cancelados.", bold_prefix="RF9.1 (Seguimiento por Estado y Fechas): ")
+    add_bullet("Al rechazar o cancelar una reserva, el Administrador debe registrar obligatoriamente el motivo del rechazo (ej. falta de pago de seña antes de la fecha límite).", bold_prefix="RF9.2 (Registro de Motivo de Rechazo): ")
+    add_bullet("El sistema debe generar y descargar un Reporte de Seguimiento de Eventos en formato PDF.", bold_prefix="RF9.3 (Exportación a PDF): ")
+
+    add_h3("RF10: Módulo de Administración de Caja (Ingresos, Roturas y Reposiciones)")
+    add_bullet("Todo cobro de seña o saldo registrado en una reserva debe imputarse automáticamente como un ingreso en la tabla de caja.", bold_prefix="RF10.1 (Ingreso Automático desde Reservas): ")
+    add_bullet("El Administrador debe poder registrar manualmente egresos por rotura de elementos, compras para reposición, mantenimiento y otros ingresos.", bold_prefix="RF10.2 (Registro de Gastos por Rotura y Reposición): ")
+    add_bullet("El módulo debe calcular en tiempo real Total Cobrado, Total Gastos y Saldo Neto, con filtros por día, semana, mes, rango de fechas, tipo y categoría, y descarga en PDF.", bold_prefix="RF10.3 (Filtros y Cierre de Caja PDF): ")
+
+    add_h3("RF11: Módulo de Backup y Restauración de Base de Datos")
+    add_bullet("El Administrador debe poder descargar copias de seguridad de toda la base de datos o de tablas individuales en formato .SQL (compatible con PostgreSQL) y .JSON.", bold_prefix="RF11.1 (Exportación SQL/JSON): ")
+    add_bullet("El panel debe permitir restaurar la base de datos cargando un archivo de respaldo .JSON ante eventuales fallas técnicas o incidentes de seguridad.", bold_prefix="RF11.2 (Restauración desde Backup): ")
 
     doc.add_page_break()
 
@@ -609,7 +631,9 @@ def create_full_document(output_filename):
         ["total_adicionales", "DECIMAL(10,2)", "DEFAULT 0.00", "Suma de todos los ítems de utilería solicitados."],
         ["total_general", "DECIMAL(10,2)", "NOT NULL", "Monto total acordado (quincho + adicionales)."],
         ["monto_sena", "DECIMAL(10,2)", "DEFAULT 0.00", "Monto de la seña pagada en efectivo al dueño."],
-        ["estado", "VARCHAR(30)", "CHECK (PENDIENTE...)", "PENDIENTE (espera seña), RESERVADO (seña cobrada en efectivo), CONFIRMADA, CANCELADA."],
+        ["estado", "VARCHAR(30)", "CHECK (PENDIENTE...)", "PENDIENTE, OCUPADO, RESERVADO, CONFIRMADA, RECHAZADA, CANCELADA, FINALIZADA."],
+        ["motivo_rechazo", "TEXT", "NULL", "Motivo obligatorio cuando la reserva es rechazada o cancelada."],
+        ["fecha_limite_sena", "DATE", "NULL", "Fecha límite estipulada para abonar la seña."],
         ["observaciones", "TEXT", "NULL", "Aclaraciones especiales del cliente o del administrador."],
         ["created_at", "TIMESTAMPTZ", "DEFAULT NOW()", "Fecha y hora en que se originó la reserva."],
     ]
@@ -695,6 +719,37 @@ def create_full_document(output_filename):
     style_table(tbl_t9, widths_t, headers_t1, rows_t9)
     add_p("Tabla 12. Diccionario de datos de la tabla detalle_presupuesto_adicionales.", space_after=8, align=WD_ALIGN_PARAGRAPH.CENTER)
 
+    # Tabla 10: fotos_carrusel
+    add_h3("Tabla 10: fotos_carrusel (Galería de Fotos del Carrusel)")
+    rows_t10 = [
+        ["id", "SERIAL", "PRIMARY KEY", "Identificador único incremental de la fotografía."],
+        ["titulo", "VARCHAR(150)", "NOT NULL", "Título mostrado en el carrusel público."],
+        ["descripcion", "TEXT", "NULL", "Descripción breve del sector mostrado."],
+        ["imagen_url", "TEXT", "NOT NULL", "Ruta/URL o imagen codificada para el carrusel."],
+        ["orden", "INT", "DEFAULT 0", "Orden visual de aparición en la galería."],
+        ["activo", "BOOLEAN", "DEFAULT TRUE", "Indica si la foto se muestra públicamente."],
+    ]
+    tbl_t10 = doc.add_table(rows=1, cols=4)
+    style_table(tbl_t10, widths_t, headers_t1, rows_t10)
+    add_p("Tabla 13. Diccionario de datos de la tabla fotos_carrusel.", space_after=8, align=WD_ALIGN_PARAGRAPH.CENTER)
+
+    # Tabla 11: movimientos_caja
+    add_h3("Tabla 11: movimientos_caja (Administración de Caja, Roturas y Reposición)")
+    rows_t11 = [
+        ["id", "SERIAL", "PRIMARY KEY", "Identificador único incremental del movimiento."],
+        ["tipo", "VARCHAR(20)", "CHECK (INGRESO, EGRESO)", "Indica si el movimiento suma o resta a la caja."],
+        ["categoria", "VARCHAR(50)", "NOT NULL", "SENA_RESERVA, SALDO_EVENTO, GASTO_ROTURA, COMPRA_REPOSICION, etc."],
+        ["descripcion", "TEXT", "NOT NULL", "Detalle del cobro, rotura o compra de reposición."],
+        ["monto", "DECIMAL(12,2)", "NOT NULL, CHECK (>0)", "Importe monetario del movimiento."],
+        ["metodo_pago", "VARCHAR(40)", "DEFAULT EFECTIVO", "EFECTIVO, TRANSFERENCIA, MERCADO_PAGO, OTRO."],
+        ["reserva_id", "INT", "FK -> reservas(id)", "Referencia opcional a la reserva que originó el ingreso."],
+        ["fecha_movimiento", "DATE", "DEFAULT CURRENT_DATE", "Fecha contable del movimiento."],
+        ["usuario_id", "INT", "FK -> usuarios(id)", "Administrador que registró el movimiento."],
+    ]
+    tbl_t11 = doc.add_table(rows=1, cols=4)
+    style_table(tbl_t11, widths_t, headers_t1, rows_t11)
+    add_p("Tabla 14. Diccionario de datos de la tabla movimientos_caja.", space_after=8, align=WD_ALIGN_PARAGRAPH.CENTER)
+
     doc.add_page_break()
 
     # ==========================================
@@ -766,7 +821,10 @@ CREATE TABLE reservas (
     total_general DECIMAL(10,2) NOT NULL CHECK (total_general >= 0),
     monto_sena DECIMAL(10,2) DEFAULT 0.00 CHECK (monto_sena >= 0),
     estado VARCHAR(30) NOT NULL DEFAULT 'PENDIENTE' 
-        CHECK (estado IN ('PENDIENTE', 'RESERVADO', 'CONFIRMADA', 'CANCELADA', 'FINALIZADA')),
+        CHECK (estado IN ('PENDIENTE', 'RESERVADO', 'OCUPADO', 'CONFIRMADA', 'CANCELADA', 'RECHAZADA', 'FINALIZADA')),
+    motivo_rechazo TEXT,
+    fecha_limite_sena DATE,
+    fecha_rechazo TIMESTAMPTZ,
     observaciones TEXT,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
@@ -829,10 +887,36 @@ CREATE TABLE detalle_presupuesto_adicionales (
     subtotal DECIMAL(10,2) NOT NULL CHECK (subtotal >= 0)
 );
 
+-- 10. TABLA: fotos_carrusel
+CREATE TABLE fotos_carrusel (
+    id SERIAL PRIMARY KEY,
+    titulo VARCHAR(150) NOT NULL,
+    descripcion TEXT,
+    imagen_url TEXT NOT NULL,
+    orden INT NOT NULL DEFAULT 0,
+    activo BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 11. TABLA: movimientos_caja
+CREATE TABLE movimientos_caja (
+    id SERIAL PRIMARY KEY,
+    tipo VARCHAR(20) NOT NULL CHECK (tipo IN ('INGRESO', 'EGRESO')),
+    categoria VARCHAR(50) NOT NULL,
+    descripcion TEXT NOT NULL,
+    monto DECIMAL(12,2) NOT NULL CHECK (monto > 0),
+    metodo_pago VARCHAR(40) NOT NULL DEFAULT 'EFECTIVO',
+    reserva_id INT REFERENCES reservas(id) ON DELETE SET NULL,
+    fecha_movimiento DATE NOT NULL DEFAULT CURRENT_DATE,
+    usuario_id INT REFERENCES usuarios(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Índices de optimización de consultas frecuentes
 CREATE INDEX idx_reservas_fecha_turno ON reservas(fecha_evento, turno_id);
 CREATE INDEX idx_bloqueos_fecha ON bloqueos_calendario(fecha);
-CREATE INDEX idx_reservas_codigo ON reservas(codigo_reserva);"""
+CREATE INDEX idx_reservas_codigo ON reservas(codigo_reserva);
+CREATE INDEX idx_caja_fecha ON movimientos_caja(fecha_movimiento);"""
 
     add_code_block(sql_ddl)
 
