@@ -6,6 +6,12 @@ function getAuthHeader() {
 }
 
 export const api = {
+  // Salud del servidor y tipo de almacenamiento
+  getHealth: async () => {
+    const res = await fetch(`${API_BASE}/health`);
+    return res.json();
+  },
+
   // Auth
   login: async (email, password) => {
     const res = await fetch(`${API_BASE}/auth/login`, {

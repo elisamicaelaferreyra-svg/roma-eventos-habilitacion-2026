@@ -164,6 +164,7 @@ exports.restaurarBackup = async (req, res) => {
           restauradas.push(`${t} (${tablas[t].length})`);
         }
       }
+      db.saveMemoryDb();
     } else {
       for (const t of TABLAS_SOPORTADAS) {
         const rows = tablas[t];

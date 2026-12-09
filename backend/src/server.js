@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 require('dotenv').config();
+const db = require('./config/db');
 
 const authRoutes = require('./routes/authRoutes');
 const turnosRoutes = require('./routes/turnosRoutes');
@@ -26,6 +27,16 @@ app.use((req, res, next) => {
   next();
 });
 
+// Garantizar que la BD terminó de conectar e inicializar tablas antes de atender la API
+app.use('/api', async (req, res, next) => {
+  try {
+    await db.ensureReady();
+  } catch {
+    // Continuar con fallback local
+  }
+  next();
+});
+
 // Rutas de la API
 app.use('/api/auth', authRoutes);
 app.use('/api/turnos', turnosRoutes);
@@ -43,6 +54,7 @@ app.get('/api/health', (req, res) => {
     status: 'OK',
     app: 'RomaEventos - Sistema Web de Gestión y Alquiler',
     author: 'Elisa Micaela Ferreyra - Habilitación Profesional 2026',
+    storage: db.isPostgresConnected() ? 'postgres' : 'json-file',
     timestamp: new Date()
   });
 });

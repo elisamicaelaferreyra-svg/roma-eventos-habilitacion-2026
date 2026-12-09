@@ -26,6 +26,9 @@ const DEFAULT_PRODUCTOS = [
   { id: 2, nombre: 'Tablones de Madera (extra sobre los 5 incluidos)', precio_unitario: 3800, stock_total: 15, activo: true }
 ];
 
+// Clave local de respaldo por si el backend está temporalmente offline
+const FOTOS_CACHE_KEY = 'romaeventos_fotos_cache';
+
 // Únicamente fotos reales del predio (el dueño puede agregar más desde Acceso Admin -> Fotos)
 const DEFAULT_FOTOS = [
   {
@@ -39,16 +42,41 @@ const DEFAULT_FOTOS = [
   }
 ];
 
+function cargarFotosIniciales() {
+  try {
+    const guardado = localStorage.getItem(FOTOS_CACHE_KEY);
+    if (guardado) {
+      const parsed = JSON.parse(guardado);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignorar error de localStorage
+  }
+  return DEFAULT_FOTOS;
+}
+
 export default function App() {
   const [turnos, setTurnos] = useState(DEFAULT_TURNOS);
   const [productos, setProductos] = useState(DEFAULT_PRODUCTOS);
-  const [fotos, setFotos] = useState(DEFAULT_FOTOS);
+  const [fotos, setFotos] = useState(cargarFotosIniciales);
   const [refreshCalKey, setRefreshCalKey] = useState(0);
 
   // Modales
   const [mostrarAdmin, setMostrarAdmin] = useState(false);
   const [mostrarBuscarReserva, setMostrarBuscarReserva] = useState(false);
   const [cotizacionParaReserva, setCotizacionParaReserva] = useState(null);
+
+  const guardarCacheFotos = (lista) => {
+    try {
+      if (Array.isArray(lista) && lista.length > 0) {
+        localStorage.setItem(FOTOS_CACHE_KEY, JSON.stringify(lista));
+      }
+    } catch {
+      // Ignorar si supera cuota de localStorage
+    }
+  };
 
   const recargarDatos = async () => {
     setRefreshCalKey(prev => prev + 1);
@@ -64,11 +92,12 @@ export default function App() {
       if (resProductos.success && resProductos.data?.length > 0) {
         setProductos(resProductos.data);
       }
-      if (resFotos.success && resFotos.data?.length > 0) {
+      if (resFotos.success && Array.isArray(resFotos.data) && resFotos.data.length > 0) {
         setFotos(resFotos.data);
+        guardarCacheFotos(resFotos.data);
       }
     } catch {
-      console.warn('API no disponible temporalmente, utilizando datos iniciales cargados.');
+      console.warn('API no disponible temporalmente, conservando datos locales cargados.');
     }
   };
 
@@ -240,7 +269,7 @@ export default function App() {
           datosCotizacion={cotizacionParaReserva}
           onClose={() => setCotizacionParaReserva(null)}
           onReservaConfirmada={() => {
-            recargarDatos();
+            setRefreshCalKey(prev => prev + 1);
           }}
         />
       )}

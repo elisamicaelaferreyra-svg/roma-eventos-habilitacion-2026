@@ -225,6 +225,7 @@ exports.crearReserva = async (req, res) => {
         created_at: new Date()
       };
       db.memoryDb.reservas.push(nuevaReserva);
+      db.saveMemoryDb();
     }
 
     return res.status(201).json({
@@ -382,6 +383,7 @@ exports.actualizarEstado = async (req, res) => {
         r.fecha_limite_sena = fecha_limite_sena;
       }
       reservaActualizada = r;
+      db.saveMemoryDb();
     }
 
     return res.json({
@@ -501,6 +503,7 @@ exports.registrarPago = async (req, res) => {
         usuario_id: req.user ? req.user.id : 1,
         created_at: new Date()
       });
+      db.saveMemoryDb();
     }
 
     return res.json({

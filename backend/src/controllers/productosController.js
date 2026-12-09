@@ -54,6 +54,7 @@ exports.createProducto = async (req, res) => {
         activo: true
       };
       db.memoryDb.productos_adicionales.push(nuevoProducto);
+      db.saveMemoryDb();
     }
 
     return res.status(201).json({ success: true, message: 'Producto creado correctamente.', data: nuevoProducto });
@@ -99,6 +100,7 @@ exports.updateProducto = async (req, res) => {
         activo: activo !== undefined ? activo : db.memoryDb.productos_adicionales[index].activo
       };
       productoActualizado = db.memoryDb.productos_adicionales[index];
+      db.saveMemoryDb();
     }
 
     return res.json({ success: true, message: 'Producto actualizado con éxito.', data: productoActualizado });

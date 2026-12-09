@@ -102,6 +102,7 @@ exports.crearBloqueo = async (req, res) => {
         created_at: new Date()
       };
       db.memoryDb.bloqueos_calendario.push(nuevoBloqueo);
+      db.saveMemoryDb();
     }
 
     return res.status(201).json({ success: true, message: 'Bloqueo registrado correctamente.', data: nuevoBloqueo });
@@ -127,6 +128,7 @@ exports.eliminarBloqueo = async (req, res) => {
         return res.status(404).json({ success: false, message: 'Bloqueo no encontrado.' });
       }
       db.memoryDb.bloqueos_calendario.splice(index, 1);
+      db.saveMemoryDb();
     }
 
     return res.json({ success: true, message: 'Bloqueo eliminado correctamente. Fecha liberada.' });

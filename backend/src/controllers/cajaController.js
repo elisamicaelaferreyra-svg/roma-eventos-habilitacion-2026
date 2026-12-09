@@ -180,6 +180,7 @@ exports.crearMovimiento = async (req, res) => {
         created_at: new Date()
       };
       db.memoryDb.movimientos_caja.push(nuevo);
+      db.saveMemoryDb();
     }
 
     return res.status(201).json({
@@ -209,6 +210,7 @@ exports.eliminarMovimiento = async (req, res) => {
         return res.status(404).json({ success: false, message: 'Movimiento no encontrado.' });
       }
       db.memoryDb.movimientos_caja.splice(idx, 1);
+      db.saveMemoryDb();
     }
 
     return res.json({ success: true, message: 'Movimiento eliminado de caja.' });

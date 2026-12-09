@@ -68,6 +68,7 @@ exports.updateTurno = async (req, res) => {
         activo: activo !== undefined ? activo : db.memoryDb.turnos[index].activo
       };
       turnoActualizado = db.memoryDb.turnos[index];
+      db.saveMemoryDb();
     }
 
     return res.json({

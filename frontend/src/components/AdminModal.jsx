@@ -36,6 +36,8 @@ export default function AdminModal({ onClose, onDataUpdated }) {
   const [procesandoArchivo, setProcesandoArchivo] = useState(false);
   const [confirmacionSalida, setConfirmacionSalida] = useState(null); // 'cerrar_panel' | 'cerrar_sesion' | null
   const [cambiosPendientes, setCambiosPendientes] = useState(false);
+  const [storageMode, setStorageMode] = useState('unknown');
+  const [fotoFeedback, setFotoFeedback] = useState(null);
 
   // New Block form
   const [nuevoBloqueoFecha, setNuevoBloqueoFecha] = useState('');
@@ -55,18 +57,35 @@ export default function AdminModal({ onClose, onDataUpdated }) {
   // Cargar datos del Admin
   const cargarDatos = async () => {
     try {
-      const [resTurnos, resProd, resReservas, resDisp, resFotos] = await Promise.all([
+      const [resTurnos, resProd, resReservas, resDisp, resFotos, resHealth] = await Promise.all([
         api.getTurnos(true),
         api.getProductos(true),
         api.getReservas(filtroEstado),
         api.getDisponibilidad(),
-        api.getFotos(true)
+        api.getFotos(true),
+        api.getHealth().catch(() => null)
       ]);
       if (resTurnos.success) setTurnos(resTurnos.data);
       if (resProd.success) setProductos(resProd.data);
       if (resReservas.success) setReservas(resReservas.data);
       if (resDisp.success) setBloqueos(resDisp.data.bloqueos || []);
-      if (resFotos.success) setFotos(resFotos.data || []);
+      if (resFotos.success) {
+        const listaFotos = resFotos.data || [];
+        setFotos(listaFotos);
+        try {
+          const activas = listaFotos.filter(f => f.activo !== false);
+          if (activas.length > 0) {
+            localStorage.setItem('romaeventos_fotos_cache', JSON.stringify(activas));
+          } else {
+            localStorage.removeItem('romaeventos_fotos_cache');
+          }
+        } catch {
+          // Ignorar error de localStorage
+        }
+      }
+      if (resHealth?.storage) {
+        setStorageMode(resHealth.storage);
+      }
     } catch (err) {
       console.error('Error cargando datos de admin:', err);
     }
@@ -246,12 +265,15 @@ export default function AdminModal({ onClose, onDataUpdated }) {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 15 * 1024 * 1024) {
-      setMensaje({ tipo: 'error', texto: 'La imagen supera 15 MB. Seleccioná una imagen más liviana.' });
+      const errObj = { tipo: 'error', texto: 'La imagen supera 15 MB. Seleccioná una imagen más liviana.' };
+      setMensaje(errObj);
+      setFotoFeedback(errObj);
       return;
     }
 
     setProcesandoArchivo(true);
     setMensaje(null);
+    setFotoFeedback(null);
 
     // Si no escribió título, sugerir nombre del archivo sin extensión
     if (!nuevaFotoTitulo.trim()) {
@@ -265,7 +287,7 @@ export default function AdminModal({ onClose, onDataUpdated }) {
       const img = new Image();
       img.onload = () => {
         try {
-          const MAX_WIDTH = 1400;
+          const MAX_WIDTH = 1200;
           let { width, height } = img;
           if (width > MAX_WIDTH) {
             height = Math.round((height * MAX_WIDTH) / width);
@@ -275,23 +297,30 @@ export default function AdminModal({ onClose, onDataUpdated }) {
           canvas.width = width;
           canvas.height = height;
           const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0, width, height);
-          const compressed = canvas.toDataURL('image/jpeg', 0.82);
+          const compressed = canvas.toDataURL('image/jpeg', 0.78);
           setNuevaFotoUrl(compressed);
+          setCambiosPendientes(true);
         } catch {
           setNuevaFotoUrl(dataUrl);
+          setCambiosPendientes(true);
         } finally {
           setProcesandoArchivo(false);
         }
       };
       img.onerror = () => {
         setNuevaFotoUrl(dataUrl);
+        setCambiosPendientes(true);
         setProcesandoArchivo(false);
       };
       img.src = dataUrl;
     };
     reader.onerror = () => {
-      setMensaje({ tipo: 'error', texto: 'No se pudo leer el archivo seleccionado.' });
+      const errObj = { tipo: 'error', texto: 'No se pudo leer el archivo seleccionado.' };
+      setMensaje(errObj);
+      setFotoFeedback(errObj);
       setProcesandoArchivo(false);
     };
     reader.readAsDataURL(file);
@@ -302,11 +331,14 @@ export default function AdminModal({ onClose, onDataUpdated }) {
   const handleAgregarFoto = async (e) => {
     e.preventDefault();
     if (!nuevaFotoUrl.trim()) {
-      setMensaje({ tipo: 'error', texto: 'Seleccioná un archivo de foto o pegá una URL antes de guardar.' });
+      const errObj = { tipo: 'error', texto: 'Seleccioná un archivo de foto o pegá una URL antes de guardar.' };
+      setMensaje(errObj);
+      setFotoFeedback(errObj);
       return;
     }
     setSubiendoFoto(true);
     setMensaje(null);
+    setFotoFeedback(null);
     try {
       const res = await api.createFoto({
         titulo: nuevaFotoTitulo.trim() || 'Predio RomaEventos',
@@ -315,21 +347,28 @@ export default function AdminModal({ onClose, onDataUpdated }) {
         orden: parseInt(nuevaFotoOrden, 10) || (fotos.length + 1)
       });
       if (res.success) {
-        setMensaje({ tipo: 'exito', texto: '¡Foto subida y guardada correctamente en el carrusel!' });
+        const okObj = { tipo: 'exito', texto: '¡Foto subida y guardada en el servidor correctamente!' };
+        setMensaje(okObj);
+        setFotoFeedback(okObj);
         setNuevaFotoTitulo('');
         setNuevaFotoDesc('');
         setNuevaFotoUrl('');
         setNuevaFotoOrden(fotos.length + 2);
+        setCambiosPendientes(false);
         await cargarDatos();
         if (onDataUpdated) onDataUpdated();
       } else {
         if (res.status === 401) {
           handleLogout();
         }
-        setMensaje({ tipo: 'error', texto: res.message || 'No se pudo guardar la foto.' });
+        const errObj = { tipo: 'error', texto: res.message || 'No se pudo guardar la foto en el servidor.' };
+        setMensaje(errObj);
+        setFotoFeedback(errObj);
       }
     } catch (err) {
-      setMensaje({ tipo: 'error', texto: 'Error de conexión con el servidor al subir la foto. Verificá que el backend esté corriendo en el puerto 5000.' });
+      const errObj = { tipo: 'error', texto: 'Error de conexión con el servidor al subir la foto. Verificá que el backend esté activo.' };
+      setMensaje(errObj);
+      setFotoFeedback(errObj);
     } finally {
       setSubiendoFoto(false);
     }
@@ -337,31 +376,60 @@ export default function AdminModal({ onClose, onDataUpdated }) {
 
   // Actualizar una foto del carrusel
   const handleGuardarFoto = async (foto) => {
+    setFotoFeedback(null);
     try {
       const res = await api.updateFoto(foto.id, foto);
       if (res.success) {
-        setMensaje({ tipo: 'exito', texto: `Cambios guardados para "${foto.titulo}".` });
+        const okObj = { tipo: 'exito', texto: `Cambios guardados para "${foto.titulo}".` };
+        setMensaje(okObj);
+        setFotoFeedback(okObj);
+        setCambiosPendientes(false);
         await cargarDatos();
         if (onDataUpdated) onDataUpdated();
       } else {
         if (res.status === 401) handleLogout();
-        setMensaje({ tipo: 'error', texto: res.message || 'Error al guardar cambios.' });
+        const errObj = { tipo: 'error', texto: res.message || 'Error al guardar cambios.' };
+        setMensaje(errObj);
+        setFotoFeedback(errObj);
       }
     } catch (err) {
-      setMensaje({ tipo: 'error', texto: 'Error al actualizar la foto.' });
+      const errObj = { tipo: 'error', texto: 'Error de conexión al actualizar la foto.' };
+      setMensaje(errObj);
+      setFotoFeedback(errObj);
     }
   };
 
   // Guardar cambios de todas las fotos del carrusel a la vez
   const handleGuardarTodasFotos = async () => {
     setSubiendoFoto(true);
+    setFotoFeedback(null);
     try {
-      await Promise.all(fotos.map(f => api.updateFoto(f.id, f)));
-      setMensaje({ tipo: 'exito', texto: '¡Todos los cambios del carrusel fueron guardados correctamente!' });
+      const resultados = await Promise.all(fotos.map(f => api.updateFoto(f.id, f)));
+      const conError401 = resultados.find(r => r.status === 401);
+      if (conError401) {
+        handleLogout();
+        const errObj = { tipo: 'error', texto: 'Tu sesión expiró. Volvé a iniciar sesión para guardar los cambios.' };
+        setMensaje(errObj);
+        setFotoFeedback(errObj);
+        return;
+      }
+      const fallo = resultados.find(r => !r.success);
+      if (fallo) {
+        const errObj = { tipo: 'error', texto: fallo.message || 'Algunas fotos no pudieron actualizarse en el servidor.' };
+        setMensaje(errObj);
+        setFotoFeedback(errObj);
+        return;
+      }
+      const okObj = { tipo: 'exito', texto: '¡Todos los cambios del carrusel fueron guardados correctamente!' };
+      setMensaje(okObj);
+      setFotoFeedback(okObj);
+      setCambiosPendientes(false);
       await cargarDatos();
       if (onDataUpdated) onDataUpdated();
     } catch (err) {
-      setMensaje({ tipo: 'error', texto: 'Error al guardar los cambios del carrusel.' });
+      const errObj = { tipo: 'error', texto: 'Error de conexión al guardar los cambios del carrusel.' };
+      setMensaje(errObj);
+      setFotoFeedback(errObj);
     } finally {
       setSubiendoFoto(false);
     }
@@ -370,15 +438,25 @@ export default function AdminModal({ onClose, onDataUpdated }) {
   // Eliminar foto del carrusel
   const handleEliminarFoto = async (fotoId) => {
     if (!window.confirm('¿Eliminar esta foto del carrusel?')) return;
+    setFotoFeedback(null);
     try {
       const res = await api.deleteFoto(fotoId);
       if (res.success) {
-        setMensaje({ tipo: 'exito', texto: 'Foto eliminada del carrusel.' });
-        cargarDatos();
+        const okObj = { tipo: 'exito', texto: 'Foto eliminada del carrusel.' };
+        setMensaje(okObj);
+        setFotoFeedback(okObj);
+        await cargarDatos();
         if (onDataUpdated) onDataUpdated();
+      } else {
+        if (res.status === 401) handleLogout();
+        const errObj = { tipo: 'error', texto: res.message || 'No se pudo eliminar la foto.' };
+        setMensaje(errObj);
+        setFotoFeedback(errObj);
       }
     } catch (err) {
-      setMensaje({ tipo: 'error', texto: 'Error al eliminar la foto.' });
+      const errObj = { tipo: 'error', texto: 'Error de conexión al eliminar la foto.' };
+      setMensaje(errObj);
+      setFotoFeedback(errObj);
     }
   };
 
@@ -839,8 +917,22 @@ export default function AdminModal({ onClose, onDataUpdated }) {
               {activeTab === 'fotos' && (
                 <div className="space-y-6">
                   <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs text-slate-600 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      📸 <strong>Gestión de Carrusel de Fotos:</strong> Subí fotos desde tu PC/celular o pegá una URL, y presioná <strong>"Guardar y Subir Foto"</strong> para publicarlas en el carrusel de <strong>RomaEventos</strong>.
+                    <div className="space-y-1">
+                      <div>
+                        📸 <strong>Gestión de Carrusel de Fotos:</strong> Subí fotos desde tu PC/celular o pegá una URL, y presioná <strong>"Guardar y Subir Foto al Carrusel"</strong> para conservarlas.
+                      </div>
+                      <div className="text-[11px] flex items-center gap-1.5">
+                        <span className={`inline-block w-2 h-2 rounded-full ${
+                          storageMode === 'postgres' ? 'bg-emerald-500' : storageMode === 'json-file' ? 'bg-amber-500' : 'bg-slate-400'
+                        }`} />
+                        {storageMode === 'postgres' ? (
+                          <span className="text-emerald-700 font-semibold">Base de datos PostgreSQL conectada (guardado permanente en la nube).</span>
+                        ) : storageMode === 'json-file' ? (
+                          <span className="text-amber-700 font-semibold">Almacenamiento local JSON activo (conectá PostgreSQL / DATABASE_URL en Render para que no se borre si el servicio reinicia).</span>
+                        ) : (
+                          <span className="text-slate-500">Verificando conexión con el servidor...</span>
+                        )}
+                      </div>
                     </div>
                     {fotos.length > 0 && (
                       <button
@@ -854,6 +946,17 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                       </button>
                     )}
                   </div>
+
+                  {fotoFeedback && (
+                    <div className={`p-3 rounded-xl flex items-center gap-2 text-xs font-semibold ${
+                      fotoFeedback.tipo === 'exito'
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : 'bg-rose-50 text-rose-800 border border-rose-200'
+                    }`}>
+                      {fotoFeedback.tipo === 'exito' ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> : <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />}
+                      <span>{fotoFeedback.texto}</span>
+                    </div>
+                  )}
 
                   {/* Formulario Subir / Agregar Nueva Foto */}
                   <form onSubmit={handleAgregarFoto} className="bg-white p-5 rounded-2xl border-2 border-brand-100 shadow-xs space-y-4">
@@ -985,8 +1088,9 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                               onChange={(e) => {
                                 const nuevo = [...fotos];
                                 const idx = nuevo.findIndex(f => f.id === foto.id);
-                                nuevo[idx].titulo = e.target.value;
+                                nuevo[idx] = { ...nuevo[idx], titulo: e.target.value };
                                 setFotos(nuevo);
+                                setCambiosPendientes(true);
                               }}
                               className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 font-bold text-slate-900"
                               placeholder="Título"
@@ -998,8 +1102,9 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                               onChange={(e) => {
                                 const nuevo = [...fotos];
                                 const idx = nuevo.findIndex(f => f.id === foto.id);
-                                nuevo[idx].orden = parseInt(e.target.value, 10) || 1;
+                                nuevo[idx] = { ...nuevo[idx], orden: parseInt(e.target.value, 10) || 1 };
                                 setFotos(nuevo);
+                                setCambiosPendientes(true);
                               }}
                               className="w-16 px-2 py-1.5 rounded-lg border border-slate-300 font-bold text-center"
                               title="Orden"
@@ -1011,8 +1116,9 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                             onChange={(e) => {
                               const nuevo = [...fotos];
                               const idx = nuevo.findIndex(f => f.id === foto.id);
-                              nuevo[idx].descripcion = e.target.value;
+                              nuevo[idx] = { ...nuevo[idx], descripcion: e.target.value };
                               setFotos(nuevo);
+                              setCambiosPendientes(true);
                             }}
                             className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-600"
                             placeholder="Descripción de la foto"
@@ -1024,8 +1130,9 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                               onChange={(e) => {
                                 const nuevo = [...fotos];
                                 const idx = nuevo.findIndex(f => f.id === foto.id);
-                                nuevo[idx].activo = e.target.checked;
+                                nuevo[idx] = { ...nuevo[idx], activo: e.target.checked };
                                 setFotos(nuevo);
+                                setCambiosPendientes(true);
                               }}
                               className="rounded text-brand-600"
                             />
