@@ -10,6 +10,7 @@ export default function Cotizador({ turnos, productos, onIniciarReserva }) {
   const [cantidades, setCantidades] = useState({});
   const [clienteNombre, setClienteNombre] = useState('');
   const [descargandoPdf, setDescargandoPdf] = useState(false);
+  const [pdfPendiente, setPdfPendiente] = useState(null); // { blob, fileName } para confirmación cuando aplica
   const [alerta, setAlerta] = useState(null);
 
   // Control de visibilidad de barra flotante móvil
@@ -88,77 +89,147 @@ export default function Cotizador({ turnos, productos, onIniciarReserva }) {
   const costoTotal = costoQuincho + costoAdicionales;
   const senaRequerida = Math.round(costoTotal * 0.30);
 
+  const generarBlobLocalPdf = () => {
+    const doc = new jsPDF();
+    doc.setFillColor(23, 59, 94);
+    doc.rect(14, 10, 182, 22, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(14);
+    doc.setFont('helvetica', 'bold');
+    doc.text('RomaEventos - PRESUPUESTO ESTIMADO', 20, 20);
+    doc.setFontSize(8.5);
+    doc.setFont('helvetica', 'normal');
+    doc.text('Incluye: Pileta | Baños (Damas 3 cub.+ducha / Caballeros) | Asador c/ bacha | Horno Pizzero | 100 Sillas y 5 Tablones', 20, 27);
+
+    doc.setTextColor(38, 38, 38);
+    doc.setFontSize(10);
+    doc.text(`Cliente: ${clienteNombre || 'Cliente Particular'}`, 14, 40);
+    doc.text(`Fecha estimada: ${fechaEvento || 'A convenir'}`, 14, 46);
+    doc.text(`Turno: ${turnoSeleccionado.nombre} (${turnoSeleccionado.hora_inicio?.slice(0, 5)} a ${turnoSeleccionado.hora_fin?.slice(0, 5)} hs)`, 14, 52);
+    doc.text('Validez: 7 días corridos', 130, 40);
+
+    const tableBody = [
+      [`Alquiler Base (${turnoSeleccionado.nombre})`, '1', `$${costoQuincho.toLocaleString('es-AR')}`, `$${costoQuincho.toLocaleString('es-AR')}`]
+    ];
+
+    itemsSeleccionados.forEach(item => {
+      tableBody.push([
+        item.nombre,
+        String(item.cantidad),
+        `$${item.precio_unitario.toLocaleString('es-AR')}`,
+        `$${item.subtotal.toLocaleString('es-AR')}`
+      ]);
+    });
+
+    doc.autoTable({
+      startY: 60,
+      head: [['Concepto / Adicional', 'Cant.', 'Precio Unit.', 'Subtotal']],
+      body: tableBody,
+      headStyles: { fillColor: [23, 59, 94] },
+      styles: { font: 'helvetica', fontSize: 9 }
+    });
+
+    const finalY = doc.lastAutoTable.finalY + 10;
+    doc.setFontSize(11);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`TOTAL ESTIMADO: $${costoTotal.toLocaleString('es-AR')}`, 120, finalY);
+    doc.setFontSize(10);
+    doc.setTextColor(192, 0, 0);
+    doc.text(`Seña sugerida (30%): $${senaRequerida.toLocaleString('es-AR')}`, 120, finalY + 6);
+
+    return doc.output('blob');
+  };
+
+  const descargarViaAnchor = (blob, fileName) => {
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+  };
+
+  const guardarConSelectorNativo = async (blob, fileName) => {
+    const handle = await window.showSaveFilePicker({
+      suggestedName: fileName,
+      types: [
+        {
+          description: 'Documento PDF',
+          accept: { 'application/pdf': ['.pdf'] }
+        }
+      ]
+    });
+    const writable = await handle.createWritable();
+    await writable.write(blob);
+    await writable.close();
+  };
+
   const handleDescargarPdf = async () => {
     setDescargandoPdf(true);
     setAlerta(null);
 
+    const fileName = `Presupuesto_RomaEventos_${(turnoSeleccionado?.nombre || 'Quincho').replace(/\s+/g, '_')}.pdf`;
+
     try {
-      await api.descargarPdfPresupuesto({
-        cliente_nombre: clienteNombre.trim() || 'Cliente Particular',
-        cliente_email: 'No informado',
-        cliente_telefono: 'No informado',
-        fecha_evento: fechaEvento || 'Fecha a convenir',
-        turno_id: turnoSeleccionado.id,
-        adicionales: itemsSeleccionados
-      });
-      setAlerta({ tipo: 'exito', mensaje: '¡Presupuesto descargado con éxito!' });
-    } catch {
+      let blob;
       try {
-        const doc = new jsPDF();
-        doc.setFillColor(23, 59, 94);
-        doc.rect(14, 10, 182, 22, 'F');
-        doc.setTextColor(255, 255, 255);
-        doc.setFontSize(14);
-        doc.setFont('helvetica', 'bold');
-        doc.text('RomaEventos - PRESUPUESTO ESTIMADO', 20, 20);
-        doc.setFontSize(8.5);
-        doc.setFont('helvetica', 'normal');
-        doc.text('Incluye: Pileta | Baños (Damas 3 cub.+ducha / Caballeros) | Asador c/ bacha | Horno Pizzero | 100 Sillas y 5 Tablones', 20, 27);
-
-        doc.setTextColor(38, 38, 38);
-        doc.setFontSize(10);
-        doc.text(`Cliente: ${clienteNombre || 'Cliente Particular'}`, 14, 40);
-        doc.text(`Fecha estimada: ${fechaEvento || 'A convenir'}`, 14, 46);
-        doc.text(`Turno: ${turnoSeleccionado.nombre} (${turnoSeleccionado.hora_inicio?.slice(0, 5)} a ${turnoSeleccionado.hora_fin?.slice(0, 5)} hs)`, 14, 52);
-        doc.text('Validez: 7 días corridos', 130, 40);
-
-        const tableBody = [
-          [`Alquiler Base (${turnoSeleccionado.nombre})`, '1', `$${costoQuincho.toLocaleString('es-AR')}`, `$${costoQuincho.toLocaleString('es-AR')}`]
-        ];
-
-        itemsSeleccionados.forEach(item => {
-          tableBody.push([
-            item.nombre,
-            String(item.cantidad),
-            `$${item.precio_unitario.toLocaleString('es-AR')}`,
-            `$${item.subtotal.toLocaleString('es-AR')}`
-          ]);
+        blob = await api.generarBlobPdfPresupuesto({
+          cliente_nombre: clienteNombre.trim() || 'Cliente Particular',
+          cliente_email: 'No informado',
+          cliente_telefono: 'No informado',
+          fecha_evento: fechaEvento || 'Fecha a convenir',
+          turno_id: turnoSeleccionado.id,
+          adicionales: itemsSeleccionados
         });
-
-        doc.autoTable({
-          startY: 60,
-          head: [['Concepto / Adicional', 'Cant.', 'Precio Unit.', 'Subtotal']],
-          body: tableBody,
-          headStyles: { fillColor: [23, 59, 94] },
-          styles: { font: 'helvetica', fontSize: 9 }
-        });
-
-        const finalY = doc.lastAutoTable.finalY + 10;
-        doc.setFontSize(11);
-        doc.setFont('helvetica', 'bold');
-        doc.text(`TOTAL ESTIMADO: $${costoTotal.toLocaleString('es-AR')}`, 120, finalY);
-        doc.setFontSize(10);
-        doc.setTextColor(192, 0, 0);
-        doc.text(`Seña sugerida (30%): $${senaRequerida.toLocaleString('es-AR')}`, 120, finalY + 6);
-
-        doc.save(`Presupuesto_RomaEventos_${turnoSeleccionado.nombre.replace(/\s+/g, '_')}.pdf`);
-        setAlerta({ tipo: 'exito', mensaje: '¡Presupuesto generado y descargado en PDF!' });
       } catch {
-        setAlerta({ tipo: 'error', mensaje: 'No se pudo generar el PDF. Por favor reintente.' });
+        blob = generarBlobLocalPdf();
       }
+
+      if (typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function') {
+        try {
+          await guardarConSelectorNativo(blob, fileName);
+          setAlerta({ tipo: 'exito', mensaje: '¡Presupuesto descargado con éxito!' });
+          return;
+        } catch (pickerErr) {
+          if (pickerErr?.name === 'AbortError') {
+            // El usuario canceló el diálogo "Guardar como": no mostrar mensaje de descarga
+            return;
+          }
+          // Si venció el gesto del usuario tras esperar al servidor, pedir confirmación en modal
+        }
+      }
+
+      setPdfPendiente({ blob, fileName });
+    } catch {
+      setAlerta({ tipo: 'error', mensaje: 'No se pudo generar el PDF. Por favor reintente.' });
     } finally {
       setDescargandoPdf(false);
     }
+  };
+
+  const handleConfirmarDescargaModal = async () => {
+    if (!pdfPendiente) return;
+    const { blob, fileName } = pdfPendiente;
+
+    if (typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function') {
+      try {
+        await guardarConSelectorNativo(blob, fileName);
+        setPdfPendiente(null);
+        setAlerta({ tipo: 'exito', mensaje: '¡Presupuesto descargado con éxito!' });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') {
+          setPdfPendiente(null);
+          return;
+        }
+      }
+    }
+
+    descargarViaAnchor(blob, fileName);
+    setPdfPendiente(null);
+    setAlerta({ tipo: 'exito', mensaje: '¡Presupuesto descargado con éxito!' });
   };
 
   const handleProcederReserva = () => {
@@ -473,6 +544,42 @@ export default function Cotizador({ turnos, productos, onIniciarReserva }) {
           </div>
         </div>
       </div>
+
+      {/* Modal de Confirmación de Descarga (fallback si el navegador no soporta selector nativo o venció el gesto) */}
+      {pdfPendiente && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+            <div className="space-y-1">
+              <h4 className="text-base font-extrabold text-slate-900">
+                Descargar Presupuesto en PDF
+              </h4>
+              <p className="text-xs text-slate-600">
+                Tu presupuesto por <strong>${costoTotal.toLocaleString('es-AR')}</strong> ({turnoSeleccionado?.nombre}) está listo. ¿Querés descargarlo ahora?
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleConfirmarDescargaModal}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-[#173B5E] hover:bg-[#122f4b] text-white font-bold text-xs flex items-center justify-center gap-1.5"
+              >
+                <Download className="w-4 h-4 text-sky-300" />
+                <span>Aceptar y descargar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPdfPendiente(null);
+                  setAlerta(null);
+                }}
+                className="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Barra Flotante Inferior en Móvil */}
       {mostrarBarraMovil && (

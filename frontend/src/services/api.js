@@ -90,14 +90,17 @@ export const api = {
     });
     return res.json();
   },
-  descargarPdfPresupuesto: async (presupuestoData) => {
+  generarBlobPdfPresupuesto: async (presupuestoData) => {
     const res = await fetch(`${API_BASE}/presupuestos/descargar-pdf`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(presupuestoData)
     });
     if (!res.ok) throw new Error('Error al descargar PDF');
-    const blob = await res.blob();
+    return res.blob();
+  },
+  descargarPdfPresupuesto: async (presupuestoData) => {
+    const blob = await api.generarBlobPdfPresupuesto(presupuestoData);
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -105,6 +108,7 @@ export const api = {
     document.body.appendChild(a);
     a.click();
     a.remove();
+    window.URL.revokeObjectURL(url);
   },
 
   // Calendario
