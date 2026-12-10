@@ -1,7 +1,6 @@
 import React from 'react';
-import { ShieldCheck } from 'lucide-react';
 
-export default function Navbar({ onOpenAdmin, onScrollTo }) {
+export default function Navbar({ onScrollTo }) {
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
@@ -21,7 +20,7 @@ export default function Navbar({ onOpenAdmin, onScrollTo }) {
           </span>
         </button>
 
-        {/* Navegación sutil solo en Desktop */}
+        {/* Navegación limpia en Desktop */}
         <nav className="hidden md:flex items-center gap-6 text-xs font-semibold text-slate-600">
           <button
             type="button"
@@ -52,16 +51,6 @@ export default function Navbar({ onOpenAdmin, onScrollTo }) {
             Ubicación
           </button>
         </nav>
-
-        {/* Derecha: Únicamente botón discreto ghost/outline Acceso Admin */}
-        <button
-          type="button"
-          onClick={onOpenAdmin}
-          className="px-3.5 py-1.5 text-xs font-bold text-[#173B5E] border border-slate-300 hover:border-[#173B5E] hover:bg-slate-50 rounded-xl flex items-center gap-1.5 transition-all"
-        >
-          <ShieldCheck className="w-3.5 h-3.5" />
-          <span>Acceso Admin</span>
-        </button>
       </div>
     </header>
   );

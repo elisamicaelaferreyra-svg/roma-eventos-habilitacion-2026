@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
 import Amenities from './components/Amenities';
@@ -58,13 +59,13 @@ function cargarFotosIniciales() {
 }
 
 export default function App() {
+  const navigate = useNavigate();
   const [turnos, setTurnos] = useState(DEFAULT_TURNOS);
   const [productos, setProductos] = useState(DEFAULT_PRODUCTOS);
   const [fotos, setFotos] = useState(cargarFotosIniciales);
   const [refreshCalKey, setRefreshCalKey] = useState(0);
 
-  // Modales
-  const [mostrarAdmin, setMostrarAdmin] = useState(false);
+  // Modales públicos
   const [mostrarBuscarReserva, setMostrarBuscarReserva] = useState(false);
   const [cotizacionParaReserva, setCotizacionParaReserva] = useState(null);
 
@@ -125,13 +126,10 @@ export default function App() {
     });
   };
 
-  return (
+  const vistaPublica = (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-800 selection:bg-[#173B5E] selection:text-white">
-      {/* Header minimalista y sticky */}
-      <Navbar
-        onOpenAdmin={() => setMostrarAdmin(true)}
-        onScrollTo={scrollToSection}
-      />
+      {/* Header minimalista y sticky (sin botones de admin) */}
+      <Navbar onScrollTo={scrollToSection} />
 
       <main className="flex-1">
         {/* Hero enfocado + Carrusel de Fotos Reales integrado */}
@@ -252,13 +250,6 @@ export default function App() {
             >
               Consultar mi reserva
             </button>
-            <button
-              type="button"
-              onClick={() => setMostrarAdmin(true)}
-              className="hover:text-white underline transition-colors"
-            >
-              Panel Admin
-            </button>
           </div>
         </div>
       </footer>
@@ -280,16 +271,25 @@ export default function App() {
           onClose={() => setMostrarBuscarReserva(false)}
         />
       )}
-
-      {/* Modal Backoffice de Administración */}
-      {mostrarAdmin && (
-        <AdminModal
-          onClose={() => setMostrarAdmin(false)}
-          onDataUpdated={() => {
-            recargarDatos();
-          }}
-        />
-      )}
     </div>
+  );
+
+  return (
+    <Routes>
+      <Route path="/" element={vistaPublica} />
+      <Route
+        path="/admin"
+        element={
+          <AdminModal
+            isPage
+            onClose={() => navigate('/')}
+            onDataUpdated={() => {
+              recargarDatos();
+            }}
+          />
+        }
+      />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }

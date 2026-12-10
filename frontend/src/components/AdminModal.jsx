@@ -1,17 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { X, ShieldCheck, Clock, Package, Calendar, DollarSign, LogOut, Save, Plus, Trash2, CheckCircle2, AlertCircle, Image as ImageIcon, Lock, Upload, Wallet, FileBarChart2, Database } from 'lucide-react';
+import { X, ShieldCheck, Clock, Package, Calendar, DollarSign, LogOut, Save, Plus, Trash2, CheckCircle2, AlertCircle, Image as ImageIcon, Lock, Upload, Wallet, FileBarChart2, Database, ArrowLeft } from 'lucide-react';
 import { api } from '../services/api';
 import AdminReportesTab from './admin/AdminReportesTab';
 import AdminCajaTab from './admin/AdminCajaTab';
 import AdminBackupTab from './admin/AdminBackupTab';
 
-export default function AdminModal({ onClose, onDataUpdated }) {
+export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
   const [token, setToken] = useState(localStorage.getItem('token') || '');
-  const [user, setUser] = useState(JSON.parse(localStorage.getItem('user') || 'null'));
+  const [user, setUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('user') || 'null');
+    } catch {
+      return null;
+    }
+  });
+  const [sesionVerificada, setSesionVerificada] = useState(false);
+  const [verificandoSesion, setVerificandoSesion] = useState(() => Boolean(localStorage.getItem('token')));
 
-  // Login form
-  const [email, setEmail] = useState('admin@romaeventos.com');
-  const [password, setPassword] = useState('Admin2026!');
+  // Login form (sin credenciales precargadas)
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loadingLogin, setLoadingLogin] = useState(false);
 
@@ -92,10 +100,45 @@ export default function AdminModal({ onClose, onDataUpdated }) {
   };
 
   useEffect(() => {
-    if (token) {
+    let cancelado = false;
+    const validar = async () => {
+      if (!token) {
+        setSesionVerificada(false);
+        setVerificandoSesion(false);
+        return;
+      }
+      if (sesionVerificada) {
+        cargarDatos();
+        return;
+      }
+      setVerificandoSesion(true);
+      try {
+        const res = await api.verifySession();
+        if (cancelado) return;
+        if (res.success && res.user?.rol === 'ADMIN') {
+          setUser(res.user);
+          localStorage.setItem('user', JSON.stringify(res.user));
+          setSesionVerificada(true);
+        } else {
+          handleLogout();
+        }
+      } catch {
+        if (!cancelado) {
+          handleLogout();
+        }
+      } finally {
+        if (!cancelado) setVerificandoSesion(false);
+      }
+    };
+    validar();
+    return () => { cancelado = true; };
+  }, [token]);
+
+  useEffect(() => {
+    if (token && sesionVerificada) {
       cargarDatos();
     }
-  }, [token, filtroEstado]);
+  }, [sesionVerificada, filtroEstado]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -103,14 +146,16 @@ export default function AdminModal({ onClose, onDataUpdated }) {
     setLoadingLogin(true);
 
     try {
-      const res = await api.login(email, password);
-      if (res.success && res.token) {
+      const res = await api.login(email.trim(), password);
+      if (res.success && res.token && res.user?.rol === 'ADMIN') {
         localStorage.setItem('token', res.token);
         localStorage.setItem('user', JSON.stringify(res.user));
+        setSesionVerificada(true);
         setToken(res.token);
         setUser(res.user);
+        setPassword('');
       } else {
-        setLoginError(res.message || 'Credenciales inválidas.');
+        setLoginError(res.message || 'Credenciales inválidas o sin permisos de administrador.');
       }
     } catch (err) {
       setLoginError('Error de conexión al autenticar.');
@@ -124,6 +169,7 @@ export default function AdminModal({ onClose, onDataUpdated }) {
     localStorage.removeItem('user');
     setToken('');
     setUser(null);
+    setSesionVerificada(false);
     setCambiosPendientes(false);
     setConfirmacionSalida(null);
   };
@@ -523,27 +569,47 @@ export default function AdminModal({ onClose, onDataUpdated }) {
     }
   };
 
+  const autenticado = Boolean(token && sesionVerificada && !verificandoSesion);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/70 backdrop-blur-sm overflow-y-auto">
-      <div className="bg-white rounded-3xl max-w-5xl w-full p-6 sm:p-8 shadow-2xl border border-slate-100 my-6 relative flex flex-col max-h-[92vh]">
+    <div
+      className={
+        isPage
+          ? 'min-h-screen bg-[#F8FAFC] flex items-start justify-center p-3 sm:p-6'
+          : 'fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/70 backdrop-blur-sm overflow-y-auto'
+      }
+    >
+      <div
+        className={`bg-white rounded-3xl max-w-5xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200/80 relative flex flex-col ${
+          isPage ? 'my-2 sm:my-4 min-h-[85vh]' : 'my-6 max-h-[92vh]'
+        }`}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-brand-50 text-brand-600">
               <ShieldCheck className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="text-xl font-black text-slate-900">
+              <h3 className="text-lg sm:text-xl font-black text-slate-900">
                 Panel de Administración • RomaEventos
               </h3>
               <span className="text-xs text-slate-500 font-medium">
-                {user ? `Sesión iniciada como: ${user.nombre}` : 'Control y Configuración de RomaEventos'}
+                {autenticado && user ? `Sesión iniciada como: ${user.nombre}` : 'Acceso restringido para administración'}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {token && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => (autenticado && cambiosPendientes ? setConfirmacionSalida('cerrar_panel') : onClose())}
+              className="px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1.5 transition-all"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Volver al sitio público</span>
+            </button>
+            {autenticado && (
               <>
                 <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
                   <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
@@ -552,36 +618,46 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                 <button
                   type="button"
                   onClick={() => setConfirmacionSalida('cerrar_sesion')}
-                  className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50/50 text-xs font-bold text-rose-700 hover:bg-rose-100 flex items-center gap-1.5 transition-all"
+                  className="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50/50 text-xs font-bold text-rose-700 hover:bg-rose-100 flex items-center gap-1.5 transition-all"
                   title="Cerrar sesión de administrador"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Cerrar Sesión</span>
+                  <span>Cerrar Sesión</span>
                 </button>
               </>
             )}
-            <button
-              type="button"
-              onClick={() => (token ? setConfirmacionSalida('cerrar_panel') : onClose())}
-              className="p-2 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
-              title="Cerrar ventana del Panel de Administración"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            {!isPage && (
+              <button
+                type="button"
+                onClick={() => (autenticado ? setConfirmacionSalida('cerrar_panel') : onClose())}
+                className="p-2 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
+                title="Cerrar ventana del Panel de Administración"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            )}
           </div>
         </div>
 
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto py-5 pr-1">
-          {!token ? (
+          {verificandoSesion ? (
+            <div className="max-w-md mx-auto py-16 text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center mx-auto animate-pulse">
+                <Lock className="w-6 h-6" />
+              </div>
+              <p className="text-sm font-bold text-slate-700">Verificando credenciales de administrador...</p>
+              <p className="text-xs text-slate-500">Comprobando validez de la sesión con el servidor.</p>
+            </div>
+          ) : !autenticado ? (
             /* Pantalla de Login */
             <div className="max-w-md mx-auto py-8">
               <div className="text-center mb-6">
                 <div className="w-14 h-14 rounded-2xl bg-brand-500 text-white flex items-center justify-center mx-auto mb-3 shadow-md">
-                  <ShieldCheck className="w-8 h-8" />
+                  <Lock className="w-7 h-7" />
                 </div>
                 <h4 className="text-lg font-bold text-slate-900">Iniciar Sesión de Administrador</h4>
-                <p className="text-xs text-slate-500">Ingrese sus credenciales para acceder al backoffice.</p>
+                <p className="text-xs text-slate-500">Ingresá tus credenciales válidas para acceder al panel de gestión.</p>
               </div>
 
               {loginError && (
@@ -597,6 +673,8 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                   <input
                     type="email"
                     required
+                    autoComplete="username"
+                    placeholder="admin@romaeventos.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
@@ -607,13 +685,12 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                   <input
                     type="password"
                     required
+                    autoComplete="current-password"
+                    placeholder="Ingresá tu contraseña"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
                   />
-                  <span className="text-[11px] text-slate-400 mt-1 block">
-                    Por defecto para evaluación: <code>admin@romaeventos.com</code> / <code>Admin2026!</code>
-                  </span>
                 </div>
 
                 <button
@@ -621,7 +698,7 @@ export default function AdminModal({ onClose, onDataUpdated }) {
                   disabled={loadingLogin}
                   className="w-full py-3 rounded-xl bg-brand-500 hover:bg-brand-600 disabled:opacity-50 text-white font-extrabold text-xs shadow-md transition-all"
                 >
-                  {loadingLogin ? 'Ingresando...' : 'Ingresar al Panel'}
+                  {loadingLogin ? 'Verificando...' : 'Ingresar al Panel'}
                 </button>
               </form>
             </div>

@@ -21,6 +21,20 @@ export const api = {
     });
     return res.json();
   },
+  verifySession: async () => {
+    const token = localStorage.getItem('token');
+    if (!token) return { success: false, status: 401 };
+    const res = await fetch(`${API_BASE}/auth/me`, {
+      headers: getAuthHeader()
+    });
+    const text = await res.text();
+    try {
+      const data = JSON.parse(text);
+      return { status: res.status, ...data };
+    } catch {
+      return { success: false, status: res.status };
+    }
+  },
 
   // Turnos
   getTurnos: async (todos = false) => {

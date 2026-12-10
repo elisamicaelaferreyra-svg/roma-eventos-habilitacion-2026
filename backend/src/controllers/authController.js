@@ -56,3 +56,15 @@ exports.login = async (req, res) => {
     return res.status(500).json({ success: false, message: 'Error interno en el servidor.' });
   }
 };
+
+exports.me = (req, res) => {
+  return res.json({
+    success: true,
+    user: {
+      id: req.user.id,
+      nombre: req.user.nombre,
+      email: req.user.email,
+      rol: req.user.rol
+    }
+  });
+};
