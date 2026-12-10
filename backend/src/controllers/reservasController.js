@@ -58,54 +58,7 @@ exports.crearReserva = async (req, res) => {
       });
     }
 
-    // 1. Validar que la fecha y turno no estén ya reservados o bloqueados
-    if (db.isPostgresConnected()) {
-      const checkRes = await db.query(`
-        SELECT id FROM reservas 
-        WHERE fecha_evento = $1 AND turno_id = $2 AND estado IN ('PENDIENTE_SENA', 'PENDIENTE', 'RESERVADO', 'OCUPADO', 'CONFIRMADA')
-      `, [fecha_evento, turno_id]);
-
-      if (checkRes.rowCount > 0) {
-        return res.status(409).json({
-          success: false,
-          message: 'El turno seleccionado para esa fecha ya se encuentra reservado. Por favor seleccione otro turno o fecha.'
-        });
-      }
-
-      const checkBloq = await db.query(`
-        SELECT id FROM bloqueos_calendario 
-        WHERE fecha = $1 AND (turno_id = $2 OR turno_id IS NULL)
-      `, [fecha_evento, turno_id]);
-
-      if (checkBloq.rowCount > 0) {
-        return res.status(409).json({
-          success: false,
-          message: 'La fecha o turno seleccionado se encuentra temporalmente bloqueado por mantenimiento.'
-        });
-      }
-    } else {
-      const ocupado = db.memoryDb.reservas.some(
-        r => r.fecha_evento === fecha_evento && r.turno_id === parseInt(turno_id, 10) && ['PENDIENTE_SENA', 'PENDIENTE', 'RESERVADO', 'OCUPADO', 'CONFIRMADA'].includes(r.estado)
-      );
-      if (ocupado) {
-        return res.status(409).json({
-          success: false,
-          message: 'El turno seleccionado para esa fecha ya se encuentra reservado.'
-        });
-      }
-
-      const bloqueado = db.memoryDb.bloqueos_calendario.some(
-        b => b.fecha === fecha_evento && (b.turno_id === parseInt(turno_id, 10) || b.turno_id === null)
-      );
-      if (bloqueado) {
-        return res.status(409).json({
-          success: false,
-          message: 'El turno o fecha se encuentra bloqueado por mantenimiento.'
-        });
-      }
-    }
-
-    // 2. Obtener información del turno y calcular importes
+    // 1. Obtener información del turno y adicionales primero
     let turno;
     let productosDb;
 
@@ -121,6 +74,89 @@ exports.crearReserva = async (req, res) => {
 
     if (!turno) {
       return res.status(404).json({ success: false, message: 'Turno no encontrado.' });
+    }
+
+    const fechaNorm = String(fecha_evento).slice(0, 10);
+    const turnoIdNum = parseInt(turno_id, 10);
+    const esJornadaCompleta = String(turno.nombre || '').toLowerCase().includes('completa');
+
+    // 2. Validar que la fecha y turno no estén ya reservados o bloqueados (incluyendo cruce con Jornada Completa)
+    if (db.isPostgresConnected()) {
+      const checkRes = await db.query(`
+        SELECT r.id, r.turno_id, t.nombre AS turno_nombre
+        FROM reservas r
+        JOIN turnos t ON r.turno_id = t.id
+        WHERE r.fecha_evento = $1 AND r.estado IN ('PENDIENTE_SENA', 'PENDIENTE', 'RESERVADO', 'OCUPADO', 'CONFIRMADA')
+      `, [fechaNorm]);
+
+      const conflictoRes = checkRes.rows.find(r => {
+        if (esJornadaCompleta) return true;
+        return r.turno_id === turnoIdNum || String(r.turno_nombre || '').toLowerCase().includes('completa');
+      });
+
+      if (conflictoRes) {
+        return res.status(409).json({
+          success: false,
+          message: 'El turno seleccionado para esa fecha ya se encuentra reservado o se superpone con Jornada Completa.'
+        });
+      }
+
+      const checkBloq = await db.query(`
+        SELECT b.id, b.turno_id, t.nombre AS turno_nombre
+        FROM bloqueos_calendario b
+        LEFT JOIN turnos t ON b.turno_id = t.id
+        WHERE b.fecha = $1
+      `, [fechaNorm]);
+
+      const conflictoBloq = checkBloq.rows.find(b => {
+        if (esJornadaCompleta) return true;
+        return b.turno_id === null || b.turno_id === turnoIdNum || String(b.turno_nombre || '').toLowerCase().includes('completa');
+      });
+
+      if (conflictoBloq) {
+        return res.status(409).json({
+          success: false,
+          message: 'La fecha o turno seleccionado se encuentra temporalmente bloqueado por mantenimiento.'
+        });
+      }
+    } else {
+      const reservasFecha = db.memoryDb.reservas
+        .filter(r => String(r.fecha_evento).slice(0, 10) === fechaNorm && ['PENDIENTE_SENA', 'PENDIENTE', 'RESERVADO', 'OCUPADO', 'CONFIRMADA'].includes(r.estado))
+        .map(r => {
+          const t = db.memoryDb.turnos.find(tu => tu.id === r.turno_id) || {};
+          return { ...r, turno_nombre: t.nombre || r.turno_nombre || '' };
+        });
+
+      const conflictoRes = reservasFecha.find(r => {
+        if (esJornadaCompleta) return true;
+        return r.turno_id === turnoIdNum || String(r.turno_nombre || '').toLowerCase().includes('completa');
+      });
+
+      if (conflictoRes) {
+        return res.status(409).json({
+          success: false,
+          message: 'El turno seleccionado para esa fecha ya se encuentra reservado o se superpone con Jornada Completa.'
+        });
+      }
+
+      const bloqueosFecha = db.memoryDb.bloqueos_calendario
+        .filter(b => String(b.fecha).slice(0, 10) === fechaNorm)
+        .map(b => {
+          const t = db.memoryDb.turnos.find(tu => tu.id === b.turno_id) || {};
+          return { ...b, turno_nombre: t.nombre || '' };
+        });
+
+      const conflictoBloq = bloqueosFecha.find(b => {
+        if (esJornadaCompleta) return true;
+        return b.turno_id === null || b.turno_id === turnoIdNum || String(b.turno_nombre || '').toLowerCase().includes('completa');
+      });
+
+      if (conflictoBloq) {
+        return res.status(409).json({
+          success: false,
+          message: 'El turno o fecha se encuentra bloqueado por mantenimiento.'
+        });
+      }
     }
 
     const total_quincho = parseFloat(turno.precio_base);

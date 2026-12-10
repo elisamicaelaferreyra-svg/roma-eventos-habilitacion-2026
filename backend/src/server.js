@@ -65,9 +65,13 @@ app.use((err, req, res, next) => {
   res.status(500).json({ success: false, message: 'Ocurrió un error en el servidor.' });
 });
 
-app.listen(PORT, () => {
-  console.log(`=======================================================`);
-  console.log(`🎉 Servidor Backend activo en http://localhost:${PORT}`);
-  console.log(`📌 API disponible en http://localhost:${PORT}/api/health`);
-  console.log(`=======================================================`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`=======================================================`);
+    console.log(`🎉 Servidor Backend activo en http://localhost:${PORT}`);
+    console.log(`📌 API disponible en http://localhost:${PORT}/api/health`);
+    console.log(`=======================================================`);
+  });
+}
+
+module.exports = app;

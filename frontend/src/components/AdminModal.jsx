@@ -534,13 +534,14 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
   // Crear Bloqueo de calendario
   const handleCrearBloqueo = async (e) => {
     e.preventDefault();
-    if (!nuevoBloqueoFecha || !nuevoBloqueoMotivo) return;
+    if (!nuevoBloqueoFecha || !nuevoBloqueoMotivo.trim()) return;
+    setMensaje(null);
 
     try {
       const res = await api.crearBloqueo({
         fecha: nuevoBloqueoFecha,
         turno_id: nuevoBloqueoTurno ? parseInt(nuevoBloqueoTurno, 10) : null,
-        motivo: nuevoBloqueoMotivo
+        motivo: nuevoBloqueoMotivo.trim()
       });
       if (res.success) {
         setMensaje({ tipo: 'exito', texto: 'Bloqueo registrado en el calendario.' });
@@ -549,9 +550,14 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
         setNuevoBloqueoMotivo('');
         cargarDatos();
         if (onDataUpdated) onDataUpdated();
+      } else {
+        setMensaje({
+          tipo: 'error',
+          texto: res.message || 'No se pudo registrar el bloqueo porque ya existe una reserva o bloqueo previo.'
+        });
       }
     } catch (err) {
-      setMensaje({ tipo: 'error', texto: 'Error al registrar bloqueo.' });
+      setMensaje({ tipo: 'error', texto: 'Error de conexión al registrar bloqueo.' });
     }
   };
 
@@ -1469,6 +1475,25 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
                         />
                       </div>
                     </div>
+                    {nuevoBloqueoFecha && (() => {
+                      const reservasMismaFecha = reservas.filter(
+                        r =>
+                          String(r.fecha_evento).slice(0, 10) === nuevoBloqueoFecha &&
+                          ['PENDIENTE_SENA', 'PENDIENTE', 'RESERVADO', 'OCUPADO', 'CONFIRMADA'].includes(r.estado)
+                      );
+                      if (reservasMismaFecha.length === 0) return null;
+                      return (
+                        <div className="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                          <div>
+                            <span className="font-bold block">Esta fecha ya tiene reservas activas:</span>
+                            <span className="text-[11px]">
+                              {reservasMismaFecha.map(r => `${r.codigo_reserva} (${r.turno_nombre || 'Turno'} - ${r.estado})`).join(' • ')}. No se permite bloquear turnos ni el día completo si ya fueron reservados.
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
                     <button
                       type="submit"
                       className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-xs"

@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "init-db": "node src/database/initDb.js"
+    "init-db": "node src/database/initDb.js",
+    "test": "node --test tests/exhaustive.test.js"
   },
   "keywords": ["quincho", "eventos", "reservas", "presupuestos", "postgresql", "express"],
   "author": "Elisa Micaela Ferreyra",
