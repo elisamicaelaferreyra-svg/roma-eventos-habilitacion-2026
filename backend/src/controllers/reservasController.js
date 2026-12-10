@@ -1,5 +1,10 @@
 const db = require('../config/db');
-const { generarPdfReserva, generarPdfReporteReservas } = require('../services/pdfService');
+const { generarPdfReserva, generarPdfReporteReservas, generarPdfEstadisticasAnuales } = require('../services/pdfService');
+
+const MESES_NOMBRE = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const MESES_CORTO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+const ESTADOS_COMERCIALES = ['PENDIENTE', 'PENDIENTE_SENA', 'RESERVADO', 'OCUPADO', 'CONFIRMADA', 'FINALIZADA'];
+const ESTADOS_CONFIRMADOS = ['RESERVADO', 'OCUPADO', 'CONFIRMADA', 'FINALIZADA'];
 
 // Crear solicitud de reserva (Cliente)
 exports.crearReserva = async (req, res) => {
@@ -632,6 +637,339 @@ exports.descargarPdfReportes = async (req, res) => {
   } catch (error) {
     console.error('Error al generar PDF de reporte:', error);
     return res.status(500).json({ success: false, message: 'Error al generar PDF de reporte.' });
+  }
+};
+
+// Construye estadísticas y KPIs anuales agrupados (excluyendo bloqueos administrativos y reservas rechazadas/canceladas)
+async function construirEstadisticasAnuales(anioParam) {
+  const anioActual = new Date().getFullYear();
+  const parsedAnio = parseInt(anioParam, 10);
+  const anio = Number.isFinite(parsedAnio) && parsedAnio >= 2020 && parsedAnio <= 2100 ? parsedAnio : anioActual;
+  const anioAnterior = anio - 1;
+
+  const mensual = MESES_NOMBRE.map((nombre, i) => ({
+    mes: i + 1,
+    nombre,
+    corto: MESES_CORTO[i],
+    cantidad_reservas: 0,
+    cantidad_anio_anterior: 0,
+    ingresos_base: 0,
+    ingresos_adicionales: 0,
+    facturacion_total: 0,
+    ingresos_cobrados: 0,
+    ingresos_proyectados: 0,
+    ticket_promedio: 0
+  }));
+
+  let aniosSet = new Set([anioActual - 1, anioActual, anioActual + 1, anio]);
+  let porTurno = [];
+  let desgloseAdicionales = [];
+  let reservasConfirmadas = 0;
+  let reservasPendientes = 0;
+  let hasPrevYearData = false;
+
+  if (db.isPostgresConnected()) {
+    const yearsRes = await db.query(`
+      SELECT DISTINCT EXTRACT(YEAR FROM fecha_evento)::int AS anio
+      FROM reservas
+      WHERE fecha_evento IS NOT NULL
+      ORDER BY anio ASC;
+    `);
+    yearsRes.rows.forEach(r => {
+      if (r.anio) aniosSet.add(r.anio);
+    });
+
+    const mensualSql = `
+      SELECT EXTRACT(MONTH FROM fecha_evento)::int AS mes,
+             COUNT(*)::int AS cantidad_reservas,
+             COALESCE(SUM(total_quincho), 0)::float8 AS ingresos_base,
+             COALESCE(SUM(total_adicionales), 0)::float8 AS ingresos_adicionales,
+             COALESCE(SUM(total_general), 0)::float8 AS facturacion_total,
+             COALESCE(SUM(LEAST(total_general, GREATEST(0, COALESCE(monto_sena, 0)))), 0)::float8 AS ingresos_cobrados
+      FROM reservas
+      WHERE EXTRACT(YEAR FROM fecha_evento)::int = $1
+        AND UPPER(TRIM(estado)) IN ('PENDIENTE', 'PENDIENTE_SENA', 'RESERVADO', 'OCUPADO', 'CONFIRMADA', 'FINALIZADA')
+      GROUP BY mes
+      ORDER BY mes ASC;
+    `;
+    const [mRes, prevRes] = await Promise.all([
+      db.query(mensualSql, [anio]),
+      db.query(`
+        SELECT EXTRACT(MONTH FROM fecha_evento)::int AS mes,
+               COUNT(*)::int AS cantidad_reservas
+        FROM reservas
+        WHERE EXTRACT(YEAR FROM fecha_evento)::int = $1
+          AND UPPER(TRIM(estado)) IN ('PENDIENTE', 'PENDIENTE_SENA', 'RESERVADO', 'OCUPADO', 'CONFIRMADA', 'FINALIZADA')
+        GROUP BY mes;
+      `, [anioAnterior])
+    ]);
+
+    mRes.rows.forEach(row => {
+      const m = mensual[row.mes - 1];
+      if (!m) return;
+      m.cantidad_reservas = Number(row.cantidad_reservas || 0);
+      m.ingresos_base = Math.round(Number(row.ingresos_base || 0));
+      m.ingresos_adicionales = Math.round(Number(row.ingresos_adicionales || 0));
+      m.facturacion_total = Math.round(Number(row.facturacion_total || 0));
+      m.ingresos_cobrados = Math.round(Number(row.ingresos_cobrados || 0));
+      m.ingresos_proyectados = Math.max(0, m.facturacion_total - m.ingresos_cobrados);
+      m.ticket_promedio = m.cantidad_reservas > 0 ? Math.round(m.facturacion_total / m.cantidad_reservas) : 0;
+    });
+
+    prevRes.rows.forEach(row => {
+      const m = mensual[row.mes - 1];
+      if (!m) return;
+      const cant = Number(row.cantidad_reservas || 0);
+      m.cantidad_anio_anterior = cant;
+      if (cant > 0) hasPrevYearData = true;
+    });
+
+    const estRes = await db.query(`
+      SELECT UPPER(TRIM(estado)) AS estado, COUNT(*)::int AS cant
+      FROM reservas
+      WHERE EXTRACT(YEAR FROM fecha_evento)::int = $1
+        AND UPPER(TRIM(estado)) IN ('PENDIENTE', 'PENDIENTE_SENA', 'RESERVADO', 'OCUPADO', 'CONFIRMADA', 'FINALIZADA')
+      GROUP BY UPPER(TRIM(estado));
+    `, [anio]);
+    estRes.rows.forEach(r => {
+      if (ESTADOS_CONFIRMADOS.includes(r.estado)) reservasConfirmadas += r.cant;
+      else reservasPendientes += r.cant;
+    });
+
+    const turnoRes = await db.query(`
+      SELECT t.id AS turno_id, t.nombre,
+             COUNT(r.id)::int AS cantidad,
+             COALESCE(SUM(r.total_general), 0)::float8 AS facturacion
+      FROM turnos t
+      LEFT JOIN reservas r
+        ON r.turno_id = t.id
+        AND EXTRACT(YEAR FROM r.fecha_evento)::int = $1
+        AND UPPER(TRIM(r.estado)) IN ('PENDIENTE', 'PENDIENTE_SENA', 'RESERVADO', 'OCUPADO', 'CONFIRMADA', 'FINALIZADA')
+      GROUP BY t.id, t.nombre
+      ORDER BY t.id ASC;
+    `, [anio]);
+    porTurno = turnoRes.rows.map(t => ({
+      turno_id: t.turno_id,
+      nombre: t.nombre,
+      cantidad: Number(t.cantidad || 0),
+      facturacion: Math.round(Number(t.facturacion || 0))
+    }));
+
+    const adicRes = await db.query(`
+      SELECT p.nombre,
+             COALESCE(SUM(d.cantidad), 0)::int AS cantidad,
+             COALESCE(SUM(d.subtotal), 0)::float8 AS ingresos
+      FROM detalle_reserva_adicionales d
+      JOIN reservas r ON d.reserva_id = r.id
+      JOIN productos_adicionales p ON d.producto_id = p.id
+      WHERE EXTRACT(YEAR FROM r.fecha_evento)::int = $1
+        AND UPPER(TRIM(r.estado)) IN ('PENDIENTE', 'PENDIENTE_SENA', 'RESERVADO', 'OCUPADO', 'CONFIRMADA', 'FINALIZADA')
+      GROUP BY p.id, p.nombre
+      ORDER BY ingresos DESC;
+    `, [anio]);
+    desgloseAdicionales = adicRes.rows.map(a => ({
+      nombre: a.nombre,
+      cantidad: Number(a.cantidad || 0),
+      ingresos: Math.round(Number(a.ingresos || 0))
+    }));
+  } else {
+    const todas = (db.memoryDb.reservas || []).filter(r =>
+      ESTADOS_COMERCIALES.includes(String(r.estado || '').trim().toUpperCase())
+    );
+    todas.forEach(r => {
+      const y = parseInt(String(r.fecha_evento || '').slice(0, 4), 10);
+      if (Number.isFinite(y)) aniosSet.add(y);
+    });
+
+    const delAnio = todas.filter(r => parseInt(String(r.fecha_evento || '').slice(0, 4), 10) === anio);
+    const delAnterior = todas.filter(r => parseInt(String(r.fecha_evento || '').slice(0, 4), 10) === anioAnterior);
+
+    delAnio.forEach(r => {
+      const mesIdx = parseInt(String(r.fecha_evento || '').slice(5, 7), 10) - 1;
+      const m = mensual[mesIdx];
+      if (!m) return;
+      const totalGen = Number(r.total_general || 0);
+      const totalBase = Number(r.total_quincho || 0);
+      const totalAdic = Number(r.total_adicionales || 0);
+      const cobrado = Math.min(totalGen, Math.max(0, Number(r.monto_sena || 0)));
+
+      m.cantidad_reservas += 1;
+      m.ingresos_base += Math.round(totalBase);
+      m.ingresos_adicionales += Math.round(totalAdic);
+      m.facturacion_total += Math.round(totalGen);
+      m.ingresos_cobrados += Math.round(cobrado);
+      m.ingresos_proyectados = Math.max(0, m.facturacion_total - m.ingresos_cobrados);
+      m.ticket_promedio = Math.round(m.facturacion_total / m.cantidad_reservas);
+
+      const est = String(r.estado || '').trim().toUpperCase();
+      if (ESTADOS_CONFIRMADOS.includes(est)) reservasConfirmadas += 1;
+      else reservasPendientes += 1;
+    });
+
+    delAnterior.forEach(r => {
+      const mesIdx = parseInt(String(r.fecha_evento || '').slice(5, 7), 10) - 1;
+      const m = mensual[mesIdx];
+      if (!m) return;
+      m.cantidad_anio_anterior += 1;
+      hasPrevYearData = true;
+    });
+
+    porTurno = (db.memoryDb.turnos || []).map(t => {
+      const resTurno = delAnio.filter(r => Number(r.turno_id) === Number(t.id));
+      return {
+        turno_id: t.id,
+        nombre: t.nombre,
+        cantidad: resTurno.length,
+        facturacion: Math.round(resTurno.reduce((acc, r) => acc + Number(r.total_general || 0), 0))
+      };
+    });
+
+    const adicMap = new Map();
+    delAnio.forEach(r => {
+      (r.adicionales || []).forEach(ad => {
+        const prodRef = (db.memoryDb.productos_adicionales || []).find(p => Number(p.id) === Number(ad.producto_id));
+        const nombreProd = ad.nombre || prodRef?.nombre || 'Adicional';
+        const prev = adicMap.get(nombreProd) || { nombre: nombreProd, cantidad: 0, ingresos: 0 };
+        prev.cantidad += Number(ad.cantidad || 0);
+        prev.ingresos += Math.round(Number(ad.subtotal || 0));
+        adicMap.set(nombreProd, prev);
+      });
+    });
+    desgloseAdicionales = Array.from(adicMap.values()).sort((a, b) => b.ingresos - a.ingresos);
+  }
+
+  // Totales y KPIs derivados
+  const facturacionTotal = mensual.reduce((acc, m) => acc + m.facturacion_total, 0);
+  const ingresosCobrados = mensual.reduce((acc, m) => acc + m.ingresos_cobrados, 0);
+  const ingresosProyectados = mensual.reduce((acc, m) => acc + m.ingresos_proyectados, 0);
+  const ingresosBase = mensual.reduce((acc, m) => acc + m.ingresos_base, 0);
+  const ingresosAdicionales = mensual.reduce((acc, m) => acc + m.ingresos_adicionales, 0);
+  const cantidadReservas = mensual.reduce((acc, m) => acc + m.cantidad_reservas, 0);
+  const ticketPromedio = cantidadReservas > 0 ? Math.round(facturacionTotal / cantidadReservas) : 0;
+
+  let mesRecord = null;
+  mensual.forEach(m => {
+    if (m.facturacion_total > 0 && (!mesRecord || m.facturacion_total > mesRecord.facturacion)) {
+      mesRecord = {
+        mes: m.mes,
+        nombre: m.nombre,
+        corto: m.corto,
+        facturacion: m.facturacion_total,
+        cantidad: m.cantidad_reservas
+      };
+    }
+  });
+
+  const porTurnoFinal = porTurno.map(t => ({
+    ...t,
+    porcentaje: cantidadReservas > 0 ? Number(((t.cantidad * 100) / cantidadReservas).toFixed(1)) : 0
+  }));
+
+  let ingresosSillas = 0;
+  let ingresosTablones = 0;
+  let ingresosOtros = 0;
+  desgloseAdicionales.forEach(item => {
+    const low = String(item.nombre || '').toLowerCase();
+    if (low.includes('silla')) ingresosSillas += item.ingresos;
+    else if (low.includes('tabl')) ingresosTablones += item.ingresos;
+    else ingresosOtros += item.ingresos;
+  });
+
+  // Si en reservas legacy total_adicionales > suma de detalle, asignar al remanente
+  const sumaDetalleAdic = ingresosSillas + ingresosTablones + ingresosOtros;
+  if (ingresosAdicionales > sumaDetalleAdic) {
+    ingresosOtros += (ingresosAdicionales - sumaDetalleAdic);
+  }
+
+  return {
+    anio,
+    anio_anterior: anioAnterior,
+    tiene_comparacion_anterior: hasPrevYearData,
+    anios_disponibles: Array.from(aniosSet).sort((a, b) => a - b),
+    kpis: {
+      facturacion_total: facturacionTotal,
+      ingresos_cobrados: ingresosCobrados,
+      ingresos_proyectados: ingresosProyectados,
+      ingresos_base: ingresosBase,
+      ingresos_adicionales: ingresosAdicionales,
+      cantidad_reservas: cantidadReservas,
+      reservas_confirmadas: reservasConfirmadas,
+      reservas_pendientes: reservasPendientes,
+      ticket_promedio: ticketPromedio,
+      mes_record: mesRecord
+    },
+    mensual,
+    por_turno: porTurnoFinal,
+    impacto_adicionales: {
+      ingresos_base: ingresosBase,
+      ingresos_sillas: ingresosSillas,
+      ingresos_tablones: ingresosTablones,
+      ingresos_otros_adicionales: ingresosOtros,
+      total_adicionales: ingresosAdicionales,
+      porcentaje_adicionales: facturacionTotal > 0 ? Number(((ingresosAdicionales * 100) / facturacionTotal).toFixed(1)) : 0,
+      desglose_items: desgloseAdicionales
+    }
+  };
+}
+
+// Estadísticas anuales agregadas para gráficos KPI (Admin)
+exports.getEstadisticasAnuales = async (req, res) => {
+  try {
+    const data = await construirEstadisticasAnuales(req.query.anio);
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error('Error al generar estadísticas anuales:', error);
+    return res.status(500).json({ success: false, message: 'Error al calcular estadísticas anuales.' });
+  }
+};
+
+// Exportar Resumen Anual en PDF (Admin)
+exports.descargarPdfEstadisticas = async (req, res) => {
+  try {
+    const data = await construirEstadisticasAnuales(req.query.anio);
+    generarPdfEstadisticasAnuales(data, res);
+  } catch (error) {
+    console.error('Error al generar PDF de estadísticas:', error);
+    return res.status(500).json({ success: false, message: 'Error al generar PDF del resumen anual.' });
+  }
+};
+
+// Exportar Resumen Anual en CSV (Admin)
+exports.descargarCsvEstadisticas = async (req, res) => {
+  try {
+    const { anio, kpis, mensual } = await construirEstadisticasAnuales(req.query.anio);
+    const lineas = [
+      'Mes,Cant. Reservas,Ingresos Base ($),Ingresos Adicionales ($),Total Facturado ($),Cobrado ($),Proyectado ($),Ticket Promedio ($)'
+    ];
+    mensual.forEach(m => {
+      lineas.push([
+        m.nombre,
+        m.cantidad_reservas,
+        m.ingresos_base,
+        m.ingresos_adicionales,
+        m.facturacion_total,
+        m.ingresos_cobrados,
+        m.ingresos_proyectados,
+        m.ticket_promedio
+      ].join(','));
+    });
+    lineas.push([
+      `TOTAL ${anio}`,
+      kpis.cantidad_reservas,
+      kpis.ingresos_base,
+      kpis.ingresos_adicionales,
+      kpis.facturacion_total,
+      kpis.ingresos_cobrados,
+      kpis.ingresos_proyectados,
+      kpis.ticket_promedio
+    ].join(','));
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename=Resumen_Anual_RomaEventos_${anio}.csv`);
+    return res.send('\uFEFF' + lineas.join('\n'));
+  } catch (error) {
+    console.error('Error al generar CSV de estadísticas:', error);
+    return res.status(500).json({ success: false, message: 'Error al exportar CSV del resumen anual.' });
   }
 };
 

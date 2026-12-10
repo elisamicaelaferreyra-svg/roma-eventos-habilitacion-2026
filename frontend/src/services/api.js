@@ -201,6 +201,43 @@ export const api = {
     a.click();
     a.remove();
   },
+  getEstadisticasAnuales: async (anio) => {
+    const query = anio ? `?anio=${encodeURIComponent(anio)}` : '';
+    const res = await fetch(`${API_BASE}/reservas/estadisticas${query}`, {
+      headers: getAuthHeader()
+    });
+    return res.json();
+  },
+  descargarPdfEstadisticas: async (anio) => {
+    const query = anio ? `?anio=${encodeURIComponent(anio)}` : '';
+    const res = await fetch(`${API_BASE}/reservas/estadisticas/pdf${query}`, {
+      headers: getAuthHeader()
+    });
+    if (!res.ok) throw new Error('Error al descargar PDF de resumen anual');
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Resumen_Anual_RomaEventos_${anio || new Date().getFullYear()}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  },
+  descargarCsvEstadisticas: async (anio) => {
+    const query = anio ? `?anio=${encodeURIComponent(anio)}` : '';
+    const res = await fetch(`${API_BASE}/reservas/estadisticas/csv${query}`, {
+      headers: getAuthHeader()
+    });
+    if (!res.ok) throw new Error('Error al descargar CSV de resumen anual');
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Resumen_Anual_RomaEventos_${anio || new Date().getFullYear()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  },
   registrarPago: async (reservaId, pagoData) => {
     const res = await fetch(`${API_BASE}/reservas/${reservaId}/pagos`, {
       method: 'POST',

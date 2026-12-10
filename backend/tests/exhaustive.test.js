@@ -71,7 +71,7 @@ function req(endpoint, options = {}) {
       const resHeaders = mockRes.getHeaders();
       const contentType = String(resHeaders['content-type'] || '');
       let json = null;
-      if (!contentType.includes('application/pdf') && !contentType.includes('application/sql')) {
+      if (!contentType.includes('application/pdf') && !contentType.includes('application/sql') && !contentType.includes('text/csv')) {
         try {
           json = JSON.parse(text);
         } catch {
@@ -603,5 +603,50 @@ describe('Suite Exhaustiva - Sistema RomaEventos', () => {
     assert.match(adminJsx, /api\.verifySession/);
     assert.match(adminJsx, /Volver al sitio público/);
     assert.equal(adminJsx.includes("useState('Admin2026!')"), false);
+  });
+
+  // MÓDULO 9: ESTADÍSTICAS ANUALES, KPIs Y EXPORTACIÓN CSV/PDF
+  it('TC-19: Estadísticas anuales agrupan 12 meses, discriminan cobrado/proyectado, excluyen bloqueos y exportan CSV/PDF', async () => {
+    const statsAntes = await req('/api/reservas/estadisticas?anio=2026', { headers: authHdr() });
+    assert.equal(statsAntes.status, 200);
+    assert.equal(statsAntes.json.data.mensual.length, 12);
+
+    // Crear un bloqueo administrativo en 2026 y comprobar que NO altera cantidad_reservas ni facturación
+    const bloq = await req('/api/calendario/bloquear', {
+      method: 'POST',
+      headers: authHdr(),
+      body: JSON.stringify({ fecha: '2026-12-31', turno_id: 1, motivo: 'Mantenimiento fin de año' })
+    });
+    assert.equal(bloq.status, 201);
+
+    const statsDespues = await req('/api/reservas/estadisticas?anio=2026', { headers: authHdr() });
+    assert.equal(statsDespues.status, 200);
+    assert.equal(statsDespues.json.data.kpis.cantidad_reservas, statsAntes.json.data.kpis.cantidad_reservas);
+    assert.equal(statsDespues.json.data.kpis.facturacion_total, statsAntes.json.data.kpis.facturacion_total);
+    assert.equal(
+      statsDespues.json.data.kpis.ingresos_cobrados + statsDespues.json.data.kpis.ingresos_proyectados,
+      statsDespues.json.data.kpis.facturacion_total
+    );
+    assert.ok(statsDespues.json.data.kpis.mes_record);
+    assert.ok(statsDespues.json.data.kpis.ticket_promedio > 0);
+    assert.ok(statsDespues.json.data.por_turno.length >= 4);
+    assert.ok(statsDespues.json.data.impacto_adicionales.ingresos_base > 0);
+
+    // Año vacío sin reservas retorna 0 limpio sin errores
+    const statsVacio = await req('/api/reservas/estadisticas?anio=2029', { headers: authHdr() });
+    assert.equal(statsVacio.status, 200);
+    assert.equal(statsVacio.json.data.kpis.facturacion_total, 0);
+    assert.equal(statsVacio.json.data.kpis.cantidad_reservas, 0);
+    assert.equal(statsVacio.json.data.kpis.mes_record, null);
+
+    // Exportación CSV y PDF anual
+    const csv = await req('/api/reservas/estadisticas/csv?anio=2026', { headers: authHdr() });
+    assert.equal(csv.status, 200);
+    assert.match(csv.text, /Diciembre/);
+    assert.match(csv.text, /TOTAL 2026/);
+
+    const pdf = await req('/api/reservas/estadisticas/pdf?anio=2026', { headers: authHdr() });
+    assert.equal(pdf.status, 200);
+    assert.ok(pdf.text.startsWith('%PDF'));
   });
 });

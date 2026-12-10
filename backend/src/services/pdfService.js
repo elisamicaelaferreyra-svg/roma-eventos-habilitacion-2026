@@ -325,9 +325,109 @@ function generarPdfCaja(cajaData, res) {
   doc.end();
 }
 
+/**
+ * Genera el PDF de Resumen Anual de Estadísticas y Facturación
+ */
+function generarPdfEstadisticasAnuales(statsData, res) {
+  const { anio, kpis, mensual, por_turno, impacto_adicionales } = statsData;
+  const doc = new PDFDocument({ margin: 40, size: 'A4' });
+
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename=Resumen_Anual_RomaEventos_${anio}.pdf`);
+  doc.pipe(res);
+
+  // Encabezado
+  doc.rect(40, 40, 515, 62).fill('#173B5E');
+  doc.fillColor('#FFFFFF').fontSize(15).font('Helvetica-Bold').text(`RomaEventos - RESUMEN ANUAL DE ESTADÍSTICAS (${anio})`, 55, 52);
+  doc.fontSize(8.5).font('Helvetica').text(`Generado el ${new Date().toLocaleDateString('es-AR')}  |  Excluye fechas con estado Bloqueado, Canceladas y Rechazadas`, 55, 76);
+
+  // 4 Tarjetas KPI
+  const cards = [
+    { label: 'Facturación Total', val: `$${Number(kpis.facturacion_total || 0).toLocaleString('es-AR')}`, sub: `Cobrado: $${Number(kpis.ingresos_cobrados || 0).toLocaleString('es-AR')}`, color: '#173B5E', bg: '#EFF6FF' },
+    { label: 'Cant. Reservas', val: String(kpis.cantidad_reservas || 0), sub: `Saldo a cobrar: $${Number(kpis.ingresos_proyectados || 0).toLocaleString('es-AR')}`, color: '#0369A1', bg: '#F0F9FF' },
+    { label: 'Mes Récord', val: kpis.mes_record?.nombre || 'Sin datos', sub: `$${Number(kpis.mes_record?.facturacion || 0).toLocaleString('es-AR')}`, color: '#15803D', bg: '#ECFDF5' },
+    { label: 'Ticket Promedio', val: `$${Number(kpis.ticket_promedio || 0).toLocaleString('es-AR')}`, sub: `Adicionales: $${Number(kpis.ingresos_adicionales || 0).toLocaleString('es-AR')}`, color: '#B45309', bg: '#FFFBEB' }
+  ];
+
+  let cx = 40;
+  cards.forEach((c) => {
+    doc.rect(cx, 114, 123, 52).fill(c.bg);
+    doc.fillColor('#475569').fontSize(7.5).font('Helvetica-Bold').text(c.label.toUpperCase(), cx + 6, 120, { width: 111 });
+    doc.fillColor(c.color).fontSize(11).font('Helvetica-Bold').text(c.val, cx + 6, 133, { width: 111 });
+    doc.fillColor('#64748B').fontSize(7).font('Helvetica').text(c.sub, cx + 6, 150, { width: 111 });
+    cx += 130;
+  });
+
+  // Tabla Mensual Consolidada
+  let y = 182;
+  doc.fillColor('#173B5E').fontSize(10).font('Helvetica-Bold').text(`DETALLE MENSUAL CONSOLIDADO — AÑO ${anio}`, 40, y);
+  y += 14;
+
+  doc.rect(40, y, 515, 20).fill('#173B5E');
+  doc.fillColor('#FFFFFF').fontSize(7.5).font('Helvetica-Bold');
+  doc.text('Mes', 46, y + 6);
+  doc.text('Reservas', 120, y + 6);
+  doc.text('Ing. Base', 180, y + 6);
+  doc.text('Ing. Adic.', 255, y + 6);
+  doc.text('Cobrado', 330, y + 6);
+  doc.text('Proyectado', 405, y + 6);
+  doc.text('Total Fact.', 480, y + 6);
+
+  y += 22;
+  doc.fontSize(8).font('Helvetica');
+
+  (mensual || []).forEach((m, idx) => {
+    const esRecord = kpis.mes_record && kpis.mes_record.mes === m.mes && m.facturacion_total > 0;
+    if (esRecord) {
+      doc.rect(40, y - 3, 515, 19).fill('#ECFDF5');
+    } else if (idx % 2 === 1) {
+      doc.rect(40, y - 3, 515, 19).fill('#F8FAFC');
+    }
+    doc.fillColor(esRecord ? '#15803D' : '#1E293B').font(esRecord ? 'Helvetica-Bold' : 'Helvetica').text(m.nombre, 46, y);
+    doc.fillColor('#1E293B').font('Helvetica').text(String(m.cantidad_reservas), 125, y);
+    doc.text(`$${Number(m.ingresos_base || 0).toLocaleString('es-AR')}`, 180, y);
+    doc.text(`$${Number(m.ingresos_adicionales || 0).toLocaleString('es-AR')}`, 255, y);
+    doc.fillColor('#15803D').text(`$${Number(m.ingresos_cobrados || 0).toLocaleString('es-AR')}`, 330, y);
+    doc.fillColor('#B45309').text(`$${Number(m.ingresos_proyectados || 0).toLocaleString('es-AR')}`, 405, y);
+    doc.fillColor('#173B5E').font('Helvetica-Bold').text(`$${Number(m.facturacion_total || 0).toLocaleString('es-AR')}`, 480, y);
+    y += 20;
+  });
+
+  // Fila Total Anual
+  doc.rect(40, y, 515, 22).fill('#E2E8F0');
+  doc.fillColor('#0F172A').fontSize(8.5).font('Helvetica-Bold');
+  doc.text('TOTAL ANUAL', 46, y + 6);
+  doc.text(String(kpis.cantidad_reservas || 0), 125, y + 6);
+  doc.text(`$${Number(kpis.ingresos_base || 0).toLocaleString('es-AR')}`, 180, y + 6);
+  doc.text(`$${Number(kpis.ingresos_adicionales || 0).toLocaleString('es-AR')}`, 255, y + 6);
+  doc.text(`$${Number(kpis.ingresos_cobrados || 0).toLocaleString('es-AR')}`, 330, y + 6);
+  doc.text(`$${Number(kpis.ingresos_proyectados || 0).toLocaleString('es-AR')}`, 405, y + 6);
+  doc.text(`$${Number(kpis.facturacion_total || 0).toLocaleString('es-AR')}`, 480, y + 6);
+
+  y += 34;
+  // Resumen por Turnos e Impacto Adicionales
+  doc.fillColor('#173B5E').fontSize(9.5).font('Helvetica-Bold').text('DISTRIBUCIÓN POR TURNO E IMPACTO DE ADICIONALES', 40, y);
+  y += 14;
+  doc.fontSize(8).font('Helvetica').fillColor('#334155');
+  (por_turno || []).forEach((t) => {
+    doc.text(`• ${t.nombre}: ${t.cantidad} reservas (${t.porcentaje}%) — $${Number(t.facturacion || 0).toLocaleString('es-AR')}`, 46, y);
+    y += 13;
+  });
+  y += 4;
+  doc.font('Helvetica-Bold').fillColor('#173B5E').text(
+    `Impacto de Adicionales: Base Quincho $${Number(impacto_adicionales?.ingresos_base || 0).toLocaleString('es-AR')}  |  Sillas Extra $${Number(impacto_adicionales?.ingresos_sillas || 0).toLocaleString('es-AR')}  |  Tablones Extra $${Number(impacto_adicionales?.ingresos_tablones || 0).toLocaleString('es-AR')}`,
+    46,
+    y,
+    { width: 505 }
+  );
+
+  doc.end();
+}
+
 module.exports = {
   generarPdfPresupuesto,
   generarPdfReserva,
   generarPdfReporteReservas,
-  generarPdfCaja
+  generarPdfCaja,
+  generarPdfEstadisticasAnuales
 };
