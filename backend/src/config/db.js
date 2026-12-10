@@ -278,6 +278,7 @@ function createInitialMemoryDb() {
         fecha: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
         turno_id: 1,
         motivo: 'Mantenimiento preventivo de bombas y filtrado de pileta',
+        estado: 'BLOQUEADO',
         usuario_id: 1,
         created_at: new Date()
       }
@@ -408,10 +409,14 @@ async function initPostgresSchemaAndSeed() {
       id SERIAL PRIMARY KEY,
       fecha DATE NOT NULL,
       turno_id INT REFERENCES turnos(id) ON DELETE CASCADE,
-      motivo VARCHAR(255) NOT NULL,
+      motivo VARCHAR(255) DEFAULT 'Bloqueo administrativo',
+      estado VARCHAR(30) NOT NULL DEFAULT 'BLOQUEADO',
       usuario_id INT REFERENCES usuarios(id) ON DELETE SET NULL,
       created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
     );
+
+    ALTER TABLE bloqueos_calendario ADD COLUMN IF NOT EXISTS estado VARCHAR(30) NOT NULL DEFAULT 'BLOQUEADO';
+    ALTER TABLE bloqueos_calendario ALTER COLUMN motivo DROP NOT NULL;
 
     CREATE TABLE IF NOT EXISTS presupuestos (
       id SERIAL PRIMARY KEY,

@@ -93,12 +93,13 @@ CREATE TABLE pagos (
     notas TEXT
 );
 
--- 7. TABLA: bloqueos_calendario (Inhabilitación por mantenimiento o uso particular)
+-- 7. TABLA: bloqueos_calendario (Inhabilitación por mantenimiento o uso particular, sin montos)
 CREATE TABLE bloqueos_calendario (
     id SERIAL PRIMARY KEY,
     fecha DATE NOT NULL,
     turno_id INT REFERENCES turnos(id) ON DELETE CASCADE,
-    motivo VARCHAR(255) NOT NULL,
+    motivo VARCHAR(255) DEFAULT 'Bloqueo administrativo',
+    estado VARCHAR(30) NOT NULL DEFAULT 'BLOQUEADO',
     usuario_id INT REFERENCES usuarios(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );

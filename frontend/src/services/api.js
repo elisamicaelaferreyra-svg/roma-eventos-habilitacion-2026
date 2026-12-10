@@ -123,6 +123,17 @@ export const api = {
     });
     return res.json();
   },
+  actualizarBloqueo: async (id, bloqueoData) => {
+    const res = await fetch(`${API_BASE}/calendario/bloquear/${id}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeader()
+      },
+      body: JSON.stringify(bloqueoData)
+    });
+    return res.json();
+  },
   eliminarBloqueo: async (id) => {
     const res = await fetch(`${API_BASE}/calendario/bloquear/${id}`, {
       method: 'DELETE',

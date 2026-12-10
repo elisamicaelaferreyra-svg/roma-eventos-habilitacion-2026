@@ -341,7 +341,52 @@ describe('Suite Exhaustiva - Sistema RomaEventos', () => {
     bloqueoTestId = bloqTurnoLibre.json.data.id;
   });
 
-  it('TC-13: Bloqueo impide reservas en ese turno, rechaza bloqueo duplicado y liberar permite reservar', async () => {
+  it('TC-13: Bloqueo usa estado BLOQUEADO sin montos, permite Modificar (PUT) y liberar permite reservar', async () => {
+    // Verifica estado BLOQUEADO sin montos financieros y motivo por defecto cuando se omite
+    const cajaAntes = await req('/api/caja', { headers: authHdr() });
+    const ingresosAntes = cajaAntes.json.data.resumen.total_ingresos;
+
+    const bloqSinMotivo = await req('/api/calendario/bloquear', {
+      method: 'POST',
+      headers: authHdr(),
+      body: JSON.stringify({ fecha: '2027-01-10', turno_id: 1 })
+    });
+    assert.equal(bloqSinMotivo.status, 201);
+    assert.equal(bloqSinMotivo.json.data.estado, 'BLOQUEADO');
+    assert.equal(bloqSinMotivo.json.data.motivo, 'Bloqueo administrativo');
+    assert.equal(bloqSinMotivo.json.data.total_general, undefined);
+    assert.equal(bloqSinMotivo.json.data.monto_sena, undefined);
+
+    // Caja NO cambia con bloqueos administrativos
+    const cajaDespues = await req('/api/caja', { headers: authHdr() });
+    assert.equal(cajaDespues.json.data.resumen.total_ingresos, ingresosAntes);
+
+    // Modificar bloqueo (fecha/turno/motivo) vía PUT
+    const editOk = await req(`/api/calendario/bloquear/${bloqSinMotivo.json.data.id}`, {
+      method: 'PUT',
+      headers: authHdr(),
+      body: JSON.stringify({ fecha: '2027-01-11', turno_id: null, motivo: 'Uso familiar' })
+    });
+    assert.equal(editOk.status, 200);
+    assert.equal(editOk.json.data.estado, 'BLOQUEADO');
+    assert.equal(editOk.json.data.motivo, 'Uso familiar');
+    assert.equal(editOk.json.data.turno_id, null);
+
+    // No permite mover bloqueo a fecha/turno ya reservado
+    const editConflicto = await req(`/api/calendario/bloquear/${bloqSinMotivo.json.data.id}`, {
+      method: 'PUT',
+      headers: authHdr(),
+      body: JSON.stringify({ fecha: '2026-12-28', turno_id: 2, motivo: 'Conflicto' })
+    });
+    assert.equal(editConflicto.status, 409);
+
+    // Limpiar el bloqueo de prueba 2027-01-11
+    const delExtra = await req(`/api/calendario/bloquear/${bloqSinMotivo.json.data.id}`, {
+      method: 'DELETE',
+      headers: authHdr()
+    });
+    assert.equal(delExtra.status, 200);
+
     const dupBloq = await req('/api/calendario/bloquear', {
       method: 'POST',
       headers: authHdr(),

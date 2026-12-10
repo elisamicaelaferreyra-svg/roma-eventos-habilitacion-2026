@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, ShieldCheck, Clock, Package, Calendar, DollarSign, LogOut, Save, Plus, Trash2, CheckCircle2, AlertCircle, Image as ImageIcon, Lock, Upload, Wallet, FileBarChart2, Database, ArrowLeft } from 'lucide-react';
+import { X, ShieldCheck, Clock, Package, Calendar, DollarSign, LogOut, Save, Plus, Trash2, CheckCircle2, AlertCircle, Image as ImageIcon, Lock, Upload, Wallet, FileBarChart2, Database, ArrowLeft, Pencil } from 'lucide-react';
 import { api } from '../services/api';
 import AdminReportesTab from './admin/AdminReportesTab';
 import AdminCajaTab from './admin/AdminCajaTab';
@@ -30,6 +30,7 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
   const [turnos, setTurnos] = useState([]);
   const [productos, setProductos] = useState([]);
   const [reservas, setReservas] = useState([]);
+  const [reservasCalendario, setReservasCalendario] = useState([]);
   const [bloqueos, setBloqueos] = useState([]);
   const [fotos, setFotos] = useState([]);
   const [filtroEstado, setFiltroEstado] = useState('');
@@ -47,10 +48,13 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
   const [storageMode, setStorageMode] = useState('unknown');
   const [fotoFeedback, setFotoFeedback] = useState(null);
 
-  // New Block form
+  // New & Edit Block form
   const [nuevoBloqueoFecha, setNuevoBloqueoFecha] = useState('');
   const [nuevoBloqueoTurno, setNuevoBloqueoTurno] = useState('');
   const [nuevoBloqueoMotivo, setNuevoBloqueoMotivo] = useState('');
+  const [bloqueoFeedback, setBloqueoFeedback] = useState(null);
+  const [bloqueoEditando, setBloqueoEditando] = useState(null);
+  const [editBloqueoFeedback, setEditBloqueoFeedback] = useState(null);
 
   // Payment form modal state
   const [reservaPago, setReservaPago] = useState(null);
@@ -75,8 +79,12 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
       ]);
       if (resTurnos.success) setTurnos(resTurnos.data);
       if (resProd.success) setProductos(resProd.data);
-      if (resReservas.success) setReservas(resReservas.data);
-      if (resDisp.success) setBloqueos(resDisp.data.bloqueos || []);
+      if (resReservas.success && filtroEstado !== 'BLOQUEADO') setReservas(resReservas.data);
+      if (filtroEstado === 'BLOQUEADO') setReservas([]);
+      if (resDisp.success) {
+        setBloqueos(resDisp.data.bloqueos || []);
+        setReservasCalendario(resDisp.data.reservas || []);
+      }
       if (resFotos.success) {
         const listaFotos = resFotos.data || [];
         setFotos(listaFotos);
@@ -531,47 +539,171 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
     }
   };
 
-  // Crear Bloqueo de calendario
+  // Validar localmente conflicto con reservas activas o bloqueos previos
+  const obtenerConflictoBloqueo = (fechaStr, turnoVal, excludeBloqueoId = null) => {
+    if (!fechaStr) return null;
+    const fechaNorm = String(fechaStr).slice(0, 10);
+    const turnoIdNum = turnoVal !== '' && turnoVal !== null ? parseInt(turnoVal, 10) : null;
+    const turnoObj = turnoIdNum !== null ? turnos.find(t => t.id === turnoIdNum) : null;
+    const esDiaCompleto = turnoIdNum === null || String(turnoObj?.nombre || '').toLowerCase().includes('completa');
+
+    const reservasFuente = reservasCalendario.length > 0 ? reservasCalendario : reservas;
+    const reservasFecha = reservasFuente.filter(
+      r =>
+        String(r.fecha_evento).slice(0, 10) === fechaNorm &&
+        ['PENDIENTE_SENA', 'PENDIENTE', 'RESERVADO', 'OCUPADO', 'CONFIRMADA'].includes(String(r.estado || '').trim().toUpperCase())
+    );
+
+    const reservaConflicto = reservasFecha.find(r => {
+      if (esDiaCompleto) return true;
+      const esResCompleta = String(r.turno_nombre || '').toLowerCase().includes('completa');
+      return Number(r.turno_id) === turnoIdNum || esResCompleta;
+    });
+
+    if (reservaConflicto) {
+      return {
+        tipo: 'reserva',
+        mensaje: `No se puede bloquear la fecha ${fechaNorm}: ya tiene una reserva previa (${reservaConflicto.codigo_reserva} - ${reservaConflicto.turno_nombre || 'Turno reservado'}, estado ${reservaConflicto.estado}).`
+      };
+    }
+
+    const bloqueoDup = bloqueos.find(b => {
+      if (excludeBloqueoId !== null && Number(b.id) === Number(excludeBloqueoId)) return false;
+      if (String(b.fecha).slice(0, 10) !== fechaNorm) return false;
+      if (turnoIdNum === null) return true;
+      return b.turno_id === null || Number(b.turno_id) === turnoIdNum;
+    });
+
+    if (bloqueoDup) {
+      return {
+        tipo: 'bloqueo',
+        mensaje: `La fecha ${fechaNorm} ${turnoIdNum === null ? '(o alguno de sus turnos)' : 'para ese turno'} ya posee un bloqueo vigente.`
+      };
+    }
+
+    return null;
+  };
+
+  // Crear Bloqueo de calendario (sin montos, motivo opcional, estado Bloqueado)
   const handleCrearBloqueo = async (e) => {
     e.preventDefault();
-    if (!nuevoBloqueoFecha || !nuevoBloqueoMotivo.trim()) return;
+    if (!nuevoBloqueoFecha) return;
     setMensaje(null);
+    setBloqueoFeedback(null);
+
+    const conflicto = obtenerConflictoBloqueo(nuevoBloqueoFecha, nuevoBloqueoTurno);
+    if (conflicto) {
+      const errObj = { tipo: 'error', texto: conflicto.mensaje };
+      setMensaje(errObj);
+      setBloqueoFeedback(errObj);
+      return;
+    }
 
     try {
       const res = await api.crearBloqueo({
         fecha: nuevoBloqueoFecha,
         turno_id: nuevoBloqueoTurno ? parseInt(nuevoBloqueoTurno, 10) : null,
-        motivo: nuevoBloqueoMotivo.trim()
+        motivo: nuevoBloqueoMotivo.trim() || 'Bloqueo administrativo'
       });
       if (res.success) {
-        setMensaje({ tipo: 'exito', texto: 'Bloqueo registrado en el calendario.' });
+        const okObj = { tipo: 'exito', texto: 'Fecha bloqueada correctamente con estado Bloqueado.' };
+        setMensaje(okObj);
+        setBloqueoFeedback(okObj);
         setNuevoBloqueoFecha('');
         setNuevoBloqueoTurno('');
         setNuevoBloqueoMotivo('');
-        cargarDatos();
+        await cargarDatos();
         if (onDataUpdated) onDataUpdated();
       } else {
-        setMensaje({
+        const errObj = {
           tipo: 'error',
           texto: res.message || 'No se pudo registrar el bloqueo porque ya existe una reserva o bloqueo previo.'
-        });
+        };
+        setMensaje(errObj);
+        setBloqueoFeedback(errObj);
       }
     } catch (err) {
-      setMensaje({ tipo: 'error', texto: 'Error de conexión al registrar bloqueo.' });
+      const errObj = { tipo: 'error', texto: 'Error de conexión al registrar bloqueo.' };
+      setMensaje(errObj);
+      setBloqueoFeedback(errObj);
     }
   };
 
-  // Eliminar Bloqueo
-  const handleEliminarBloqueo = async (bloqueoId) => {
+  // Abrir modal para modificar un bloqueo existente
+  const handleAbrirEditarBloqueo = (b) => {
+    setEditBloqueoFeedback(null);
+    setBloqueoEditando({
+      id: b.id,
+      fecha: String(b.fecha).slice(0, 10),
+      turno_id: b.turno_id ? String(b.turno_id) : '',
+      motivo: b.motivo || ''
+    });
+  };
+
+  // Guardar modificación de bloqueo existente
+  const handleGuardarEdicionBloqueo = async (e) => {
+    e.preventDefault();
+    if (!bloqueoEditando || !bloqueoEditando.fecha) return;
+    setEditBloqueoFeedback(null);
+
+    const conflicto = obtenerConflictoBloqueo(
+      bloqueoEditando.fecha,
+      bloqueoEditando.turno_id,
+      bloqueoEditando.id
+    );
+    if (conflicto) {
+      setEditBloqueoFeedback({ tipo: 'error', texto: conflicto.mensaje });
+      return;
+    }
+
     try {
-      const res = await api.eliminarBloqueo(bloqueoId);
+      const res = await api.actualizarBloqueo(bloqueoEditando.id, {
+        fecha: bloqueoEditando.fecha,
+        turno_id: bloqueoEditando.turno_id ? parseInt(bloqueoEditando.turno_id, 10) : null,
+        motivo: bloqueoEditando.motivo.trim() || 'Bloqueo administrativo'
+      });
       if (res.success) {
-        setMensaje({ tipo: 'exito', texto: 'Bloqueo eliminado y fecha liberada.' });
-        cargarDatos();
+        const okObj = { tipo: 'exito', texto: 'Bloqueo actualizado correctamente en el calendario.' };
+        setMensaje(okObj);
+        setBloqueoFeedback(okObj);
+        setBloqueoEditando(null);
+        await cargarDatos();
         if (onDataUpdated) onDataUpdated();
+      } else {
+        setEditBloqueoFeedback({
+          tipo: 'error',
+          texto: res.message || 'No se pudo modificar el bloqueo.'
+        });
       }
     } catch (err) {
-      setMensaje({ tipo: 'error', texto: 'Error al eliminar bloqueo.' });
+      setEditBloqueoFeedback({ tipo: 'error', texto: 'Error de conexión al modificar el bloqueo.' });
+    }
+  };
+
+  // Cancelar / Liberar Bloqueo
+  const handleEliminarBloqueo = async (bloqueo) => {
+    const fechaLabel = String(bloqueo?.fecha || '').slice(0, 10);
+    if (!window.confirm(`¿Cancelar y liberar el bloqueo del ${fechaLabel || 'día seleccionado'}? La fecha volverá a figurar disponible en el calendario público.`)) {
+      return;
+    }
+    setBloqueoFeedback(null);
+    try {
+      const res = await api.eliminarBloqueo(bloqueo.id);
+      if (res.success) {
+        const okObj = { tipo: 'exito', texto: 'Bloqueo cancelado y fecha liberada en el calendario público.' };
+        setMensaje(okObj);
+        setBloqueoFeedback(okObj);
+        await cargarDatos();
+        if (onDataUpdated) onDataUpdated();
+      } else {
+        const errObj = { tipo: 'error', texto: res.message || 'No se pudo liberar el bloqueo.' };
+        setMensaje(errObj);
+        setBloqueoFeedback(errObj);
+      }
+    } catch (err) {
+      const errObj = { tipo: 'error', texto: 'Error al liberar el bloqueo.' };
+      setMensaje(errObj);
+      setBloqueoFeedback(errObj);
     }
   };
 
@@ -1278,7 +1410,16 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
                           filtroEstado === 'OCUPADO' ? 'bg-rose-600 text-white shadow-xs' : 'bg-rose-50 border border-rose-200 text-rose-800 hover:bg-rose-100'
                         }`}
                       >
-                        🔒 Ocupadas (Bloqueadas)
+                        🔒 Ocupadas (Confirmadas)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFiltroEstado('BLOQUEADO')}
+                        className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
+                          filtroEstado === 'BLOQUEADO' ? 'bg-[#173B5E] text-white shadow-xs' : 'bg-slate-200/70 border border-slate-300 text-[#173B5E] hover:bg-slate-200'
+                        }`}
+                      >
+                        🛡️ Bloqueados (Admin)
                       </button>
                     </div>
 
@@ -1289,10 +1430,11 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
                         onChange={(e) => setFiltroEstado(e.target.value)}
                         className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
                       >
-                        <option value="">Todas las reservas</option>
+                        <option value="">Todas (Reservas y Bloqueados)</option>
                         <option value="PENDIENTE">Pendientes (Sin Seña)</option>
-                        <option value="OCUPADO">Ocupadas (Fecha Bloqueada)</option>
+                        <option value="OCUPADO">Ocupadas (Confirmadas)</option>
                         <option value="RESERVADO">Reservadas (Seña Recibida)</option>
+                        <option value="BLOQUEADO">Bloqueado (Sin monto)</option>
                         <option value="FINALIZADA">Realizadas (Finalizadas)</option>
                         <option value="RECHAZADA">Rechazadas</option>
                         <option value="CANCELADA">Canceladas</option>
@@ -1300,130 +1442,185 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
                     </div>
                   </div>
 
-                  {/* Tabla de Reservas */}
+                  {/* Tabla de Reservas y Fechas Bloqueadas */}
                   <div className="overflow-x-auto border border-slate-200 rounded-2xl">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-100 text-slate-700 uppercase font-bold text-[10px] tracking-wider border-b border-slate-200">
                         <tr>
-                          <th className="p-3">Código</th>
-                          <th className="p-3">Cliente / Evento</th>
+                          <th className="p-3">Código / Tipo</th>
+                          <th className="p-3">Cliente o Motivo</th>
                           <th className="p-3">Fecha y Turno</th>
                           <th className="p-3">Monto Total</th>
                           <th className="p-3">Seña Efectivo</th>
                           <th className="p-3">Estado</th>
-                          <th className="p-3 text-right">Acciones del Dueño</th>
+                          <th className="p-3 text-right">Acciones de Gestión</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 bg-white">
-                        {reservas.length === 0 ? (
-                          <tr>
-                            <td colSpan="7" className="p-6 text-center text-slate-400">
-                              No hay reservas registradas con ese criterio.
-                            </td>
-                          </tr>
-                        ) : (
-                          reservas.map(r => {
-                            const esOcupado = r.estado === 'OCUPADO';
-                            const esReservado = r.estado === 'RESERVADO' || r.estado === 'CONFIRMADA';
-                            const esPendiente = r.estado === 'PENDIENTE' || r.estado === 'PENDIENTE_SENA';
+                        {(() => {
+                          const mostrarBloqueos = filtroEstado === '' || filtroEstado === 'BLOQUEADO';
+                          const bloqueosVisibles = mostrarBloqueos ? bloqueos : [];
+                          const reservasVisibles = filtroEstado === 'BLOQUEADO' ? [] : reservas;
 
+                          if (reservasVisibles.length === 0 && bloqueosVisibles.length === 0) {
                             return (
-                              <tr key={r.id} className="hover:bg-slate-50 transition-colors">
-                                <td className="p-3 font-mono font-bold text-brand-600">
-                                  {r.codigo_reserva}
-                                </td>
-                                <td className="p-3">
-                                  <div className="font-bold text-slate-900">{r.cliente_nombre}</div>
-                                  <div className="text-[11px] text-slate-400">{r.tipo_evento} ({r.cantidad_personas} pers.)</div>
-                                  <div className="text-[10px] text-slate-500">{r.cliente_telefono}</div>
-                                </td>
-                                <td className="p-3">
-                                  <div className="font-bold text-slate-800">{r.fecha_evento?.slice(0, 10)}</div>
-                                  <div className="text-[11px] text-slate-500">{r.turno_nombre}</div>
-                                </td>
-                                <td className="p-3 font-bold text-slate-900">
-                                  ${parseFloat(r.total_general).toLocaleString('es-AR')}
-                                </td>
-                                <td className="p-3 font-semibold text-emerald-600">
-                                  ${parseFloat(r.monto_sena || 0).toLocaleString('es-AR')}
-                                </td>
-                                <td className="p-3">
-                                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-black inline-block ${
-                                    esOcupado
-                                      ? 'bg-rose-100 text-rose-800 border border-rose-300'
-                                      : esReservado
-                                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                      : esPendiente
-                                      ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                                      : 'bg-slate-100 text-slate-600'
-                                  }`}>
-                                    {esOcupado
-                                      ? 'OCUPADO (Fecha Bloqueada)'
-                                      : esReservado
-                                      ? 'RESERVADO'
-                                      : esPendiente
-                                      ? 'PENDIENTE'
-                                      : r.estado}
-                                  </span>
-                                </td>
-                                <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
-                                  {esPendiente && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleMarcarComoOcupado(r)}
-                                        className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-extrabold rounded text-[11px] shadow-xs inline-flex items-center gap-1 transition-all"
-                                        title="Cambiar estado a OCUPADO y bloquear la fecha en el calendario"
-                                      >
-                                        <Lock className="w-3 h-3" />
-                                        Pasar a OCUPADO
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleMarcarComoReservado(r)}
-                                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded text-[11px] shadow-xs inline-flex items-center gap-1 transition-all"
-                                        title="Confirmar que se recibió la seña en efectivo y marcar como RESERVADO"
-                                      >
-                                        <CheckCircle2 className="w-3.5 h-3.5" />
-                                        Cobrar Seña
-                                      </button>
-                                    </>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => setReservaPago(r)}
-                                    className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded text-[11px]"
-                                    title="Registrar pago (también se suma en Caja)"
-                                  >
-                                    + Pago
-                                  </button>
-                                  {(esOcupado || esReservado) && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleCambiarEstado(r.id, 'FINALIZADA')}
-                                      className="px-2 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold rounded text-[11px]"
-                                      title="Marcar evento como realizado"
-                                    >
-                                      Realizado
-                                    </button>
-                                  )}
-                                  {r.estado !== 'CANCELADA' && r.estado !== 'RECHAZADA' && r.estado !== 'FINALIZADA' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setReservaRechazo(r);
-                                        setMotivoRechazo('');
-                                      }}
-                                      className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded text-[11px]"
-                                    >
-                                      Rechazar
-                                    </button>
-                                  )}
+                              <tr>
+                                <td colSpan="7" className="p-6 text-center text-slate-400">
+                                  No hay registros con ese criterio.
                                 </td>
                               </tr>
                             );
-                          })
-                        )}
+                          }
+
+                          return (
+                            <>
+                              {bloqueosVisibles.map(b => (
+                                <tr key={`bloq-${b.id}`} className="bg-slate-50/70 hover:bg-slate-100/70 transition-colors">
+                                  <td className="p-3 font-mono font-bold text-[#173B5E]">
+                                    BLOQ-{b.id}
+                                    <div className="text-[10px] font-sans font-semibold text-slate-500">Bloqueo interno</div>
+                                  </td>
+                                  <td className="p-3">
+                                    <div className="font-bold text-slate-800">{b.motivo || 'Bloqueo administrativo'}</div>
+                                    <div className="text-[11px] text-slate-500">Sin cliente • Sin operación comercial</div>
+                                  </td>
+                                  <td className="p-3">
+                                    <div className="font-bold text-slate-800">{String(b.fecha).slice(0, 10)}</div>
+                                    <div className="text-[11px] text-slate-500">{b.turno_nombre || 'Día completo (todos los turnos)'}</div>
+                                  </td>
+                                  <td className="p-3 text-slate-400 font-semibold" title="Los bloqueos administrativos no generan tarifa">—</td>
+                                  <td className="p-3 text-slate-400 font-semibold" title="Sin seña ni pago">—</td>
+                                  <td className="p-3">
+                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-black inline-block bg-slate-200 text-[#173B5E] border border-slate-300">
+                                      Bloqueado
+                                    </span>
+                                  </td>
+                                  <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAbrirEditarBloqueo(b)}
+                                      className="px-2.5 py-1 bg-white border border-slate-300 hover:border-[#173B5E] text-[#173B5E] font-bold rounded text-[11px] inline-flex items-center gap-1 transition-all"
+                                      title="Modificar fecha, turno o motivo del bloqueo"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                      Modificar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEliminarBloqueo(b)}
+                                      className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold rounded text-[11px] inline-flex items-center gap-1 transition-all"
+                                      title="Cancelar y liberar esta fecha en el calendario público"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      Cancelar / Liberar
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                              {reservasVisibles.map(r => {
+                                const esOcupado = r.estado === 'OCUPADO';
+                                const esReservado = r.estado === 'RESERVADO' || r.estado === 'CONFIRMADA';
+                                const esPendiente = r.estado === 'PENDIENTE' || r.estado === 'PENDIENTE_SENA';
+
+                                return (
+                                  <tr key={`res-${r.id}`} className="hover:bg-slate-50 transition-colors">
+                                    <td className="p-3 font-mono font-bold text-brand-600">
+                                      {r.codigo_reserva}
+                                    </td>
+                                    <td className="p-3">
+                                      <div className="font-bold text-slate-900">{r.cliente_nombre}</div>
+                                      <div className="text-[11px] text-slate-400">{r.tipo_evento} ({r.cantidad_personas} pers.)</div>
+                                      <div className="text-[10px] text-slate-500">{r.cliente_telefono}</div>
+                                    </td>
+                                    <td className="p-3">
+                                      <div className="font-bold text-slate-800">{r.fecha_evento?.slice(0, 10)}</div>
+                                      <div className="text-[11px] text-slate-500">{r.turno_nombre}</div>
+                                    </td>
+                                    <td className="p-3 font-bold text-slate-900">
+                                      ${parseFloat(r.total_general).toLocaleString('es-AR')}
+                                    </td>
+                                    <td className="p-3 font-semibold text-emerald-600">
+                                      ${parseFloat(r.monto_sena || 0).toLocaleString('es-AR')}
+                                    </td>
+                                    <td className="p-3">
+                                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-black inline-block ${
+                                        esOcupado
+                                          ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                                          : esReservado
+                                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                          : esPendiente
+                                          ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                                          : 'bg-slate-100 text-slate-600'
+                                      }`}>
+                                        {esOcupado
+                                          ? 'OCUPADO (Confirmado)'
+                                          : esReservado
+                                          ? 'RESERVADO'
+                                          : esPendiente
+                                          ? 'PENDIENTE'
+                                          : r.estado}
+                                      </span>
+                                    </td>
+                                    <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
+                                      {esPendiente && (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleMarcarComoOcupado(r)}
+                                            className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-extrabold rounded text-[11px] shadow-xs inline-flex items-center gap-1 transition-all"
+                                            title="Cambiar estado a OCUPADO y bloquear la fecha en el calendario"
+                                          >
+                                            <Lock className="w-3 h-3" />
+                                            Pasar a OCUPADO
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleMarcarComoReservado(r)}
+                                            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded text-[11px] shadow-xs inline-flex items-center gap-1 transition-all"
+                                            title="Confirmar que se recibió la seña en efectivo y marcar como RESERVADO"
+                                          >
+                                            <CheckCircle2 className="w-3.5 h-3.5" />
+                                            Cobrar Seña
+                                          </button>
+                                        </>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => setReservaPago(r)}
+                                        className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded text-[11px]"
+                                        title="Registrar pago (también se suma en Caja)"
+                                      >
+                                        + Pago
+                                      </button>
+                                      {(esOcupado || esReservado) && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleCambiarEstado(r.id, 'FINALIZADA')}
+                                          className="px-2 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold rounded text-[11px]"
+                                          title="Marcar evento como realizado"
+                                        >
+                                          Realizado
+                                        </button>
+                                      )}
+                                      {r.estado !== 'CANCELADA' && r.estado !== 'RECHAZADA' && r.estado !== 'FINALIZADA' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setReservaRechazo(r);
+                                            setMotivoRechazo('');
+                                          }}
+                                          className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded text-[11px]"
+                                        >
+                                          Rechazar
+                                        </button>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </>
+                          );
+                        })()}
                       </tbody>
                     </table>
                   </div>
@@ -1431,14 +1628,25 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
               )}
 
               {/* TAB 4: BLOQUEOS DE CALENDARIO */}
-              {activeTab === 'bloqueos' && (
+              {activeTab === 'bloqueos' && (() => {
+                const conflictoActual = obtenerConflictoBloqueo(nuevoBloqueoFecha, nuevoBloqueoTurno);
+                const reservasOrdenadas = [...reservasCalendario].sort((a, b) =>
+                  String(a.fecha_evento).localeCompare(String(b.fecha_evento))
+                );
+
+                return (
                 <div className="space-y-6">
-                  {/* Formulario nuevo bloqueo */}
+                  {/* Formulario nuevo bloqueo (sin montos ni pagos) */}
                   <form onSubmit={handleCrearBloqueo} className="bg-slate-50 p-4 rounded-2xl border border-slate-200">
-                    <h4 className="text-xs font-bold uppercase text-slate-700 mb-3 flex items-center gap-1.5">
-                      <Plus className="w-4 h-4 text-brand-500" />
-                      Bloquear Fecha o Turno por Mantenimiento
-                    </h4>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                      <h4 className="text-xs font-bold uppercase text-slate-700 flex items-center gap-1.5">
+                        <Plus className="w-4 h-4 text-brand-500" />
+                        Bloquear Fecha o Turno (Uso Interno / Mantenimiento)
+                      </h4>
+                      <span className="px-2.5 py-0.5 rounded-full bg-slate-200 text-[#173B5E] text-[10px] font-bold">
+                        Estado: Bloqueado • Sin cobros ni montos
+                      </span>
+                    </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
                       <div>
                         <label className="text-[11px] font-bold text-slate-500 block mb-1">Fecha *</label>
@@ -1446,15 +1654,21 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
                           type="date"
                           required
                           value={nuevoBloqueoFecha}
-                          onChange={(e) => setNuevoBloqueoFecha(e.target.value)}
+                          onChange={(e) => {
+                            setNuevoBloqueoFecha(e.target.value);
+                            setBloqueoFeedback(null);
+                          }}
                           className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
                         />
                       </div>
                       <div>
-                        <label className="text-[11px] font-bold text-slate-500 block mb-1">Turno (opcional)</label>
+                        <label className="text-[11px] font-bold text-slate-500 block mb-1">Turno</label>
                         <select
                           value={nuevoBloqueoTurno}
-                          onChange={(e) => setNuevoBloqueoTurno(e.target.value)}
+                          onChange={(e) => {
+                            setNuevoBloqueoTurno(e.target.value);
+                            setBloqueoFeedback(null);
+                          }}
                           className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
                         >
                           <option value="">Todo el día (todos los turnos)</option>
@@ -1464,75 +1678,124 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
                         </select>
                       </div>
                       <div>
-                        <label className="text-[11px] font-bold text-slate-500 block mb-1">Motivo *</label>
+                        <label className="text-[11px] font-bold text-slate-500 block mb-1">Motivo breve (opcional)</label>
                         <input
                           type="text"
-                          required
-                          placeholder="Ej. Limpieza de pileta..."
+                          placeholder="Ej. Mantenimiento de pileta, Uso familiar..."
                           value={nuevoBloqueoMotivo}
                           onChange={(e) => setNuevoBloqueoMotivo(e.target.value)}
                           className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
                         />
                       </div>
                     </div>
-                    {nuevoBloqueoFecha && (() => {
-                      const reservasMismaFecha = reservas.filter(
-                        r =>
-                          String(r.fecha_evento).slice(0, 10) === nuevoBloqueoFecha &&
-                          ['PENDIENTE_SENA', 'PENDIENTE', 'RESERVADO', 'OCUPADO', 'CONFIRMADA'].includes(r.estado)
-                      );
-                      if (reservasMismaFecha.length === 0) return null;
-                      return (
-                        <div className="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
-                          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                          <div>
-                            <span className="font-bold block">Esta fecha ya tiene reservas activas:</span>
-                            <span className="text-[11px]">
-                              {reservasMismaFecha.map(r => `${r.codigo_reserva} (${r.turno_nombre || 'Turno'} - ${r.estado})`).join(' • ')}. No se permite bloquear turnos ni el día completo si ya fueron reservados.
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })()}
+
+                    {conflictoActual && (
+                      <div className="mb-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                        <span>{conflictoActual.mensaje}</span>
+                      </div>
+                    )}
+
+                    {bloqueoFeedback && !conflictoActual && (
+                      <div className={`mb-3 p-3 rounded-xl text-xs font-semibold flex items-start gap-2 ${
+                        bloqueoFeedback.tipo === 'exito'
+                          ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                          : 'bg-rose-50 border border-rose-200 text-rose-800'
+                      }`}>
+                        {bloqueoFeedback.tipo === 'exito'
+                          ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                          : <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />}
+                        <span>{bloqueoFeedback.texto}</span>
+                      </div>
+                    )}
+
                     <button
                       type="submit"
-                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-xs"
+                      disabled={Boolean(conflictoActual)}
+                      className="px-4 py-2 bg-[#173B5E] hover:bg-[#122f4b] disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold rounded-lg text-xs transition-all"
                     >
-                      Registrar Bloqueo
+                      Bloquear Fecha
                     </button>
                   </form>
 
-                  {/* Lista de bloqueos activos */}
+                  {/* Lista de bloqueos manuales activos */}
                   <div className="space-y-2">
                     <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wide">
-                      Bloqueos Registrados Actualmente
+                      Fechas Bloqueadas Administrativamente ({bloqueos.length})
                     </h4>
                     {bloqueos.length === 0 ? (
-                      <p className="text-xs text-slate-400 italic">No hay fechas bloqueadas actualmente.</p>
+                      <p className="text-xs text-slate-400 italic">No hay fechas bloqueadas manualmente.</p>
                     ) : (
                       bloqueos.map(b => (
-                        <div key={b.id} className="p-3 bg-white rounded-xl border border-slate-200 flex items-center justify-between text-xs">
-                          <div>
-                            <span className="font-bold text-slate-900 mr-2">{b.fecha?.slice(0, 10)}</span>
-                            <span className="px-2 py-0.5 rounded bg-slate-100 font-semibold text-slate-600 mr-2">
+                        <div key={b.id} className="p-3 bg-white rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-slate-200 text-[#173B5E] border border-slate-300">
+                              Bloqueado
+                            </span>
+                            <span className="font-bold text-slate-900">{String(b.fecha).slice(0, 10)}</span>
+                            <span className="px-2 py-0.5 rounded bg-slate-100 font-semibold text-slate-600">
                               {b.turno_nombre || 'Día Completo'}
                             </span>
-                            <span className="text-slate-500 italic">{b.motivo}</span>
+                            <span className="text-slate-600">{b.motivo || 'Bloqueo administrativo'}</span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => handleEliminarBloqueo(b.id)}
-                            className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 transition-colors"
-                            title="Desbloquear fecha"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleAbrirEditarBloqueo(b)}
+                              className="px-2.5 py-1.5 rounded-lg border border-slate-300 hover:border-[#173B5E] text-[#173B5E] font-bold text-[11px] inline-flex items-center gap-1 transition-colors"
+                              title="Modificar fecha, turno o motivo"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              Modificar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleEliminarBloqueo(b)}
+                              className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] inline-flex items-center gap-1 transition-colors"
+                              title="Cancelar y liberar fecha"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Cancelar / Liberar
+                            </button>
+                          </div>
                         </div>
                       ))
                     )}
                   </div>
+
+                  {/* Lista informativa de fechas ya ocupadas o pendientes por reservas */}
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+                      Fechas con Reservas Activas (No bloqueables manualmente: {reservasOrdenadas.length})
+                    </h4>
+                    {reservasOrdenadas.length === 0 ? (
+                      <p className="text-xs text-slate-400 italic">No hay reservas activas actualmente.</p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {reservasOrdenadas.map(r => (
+                          <div key={r.id} className="p-3 bg-amber-50/60 rounded-xl border border-amber-200/80 flex items-center justify-between text-xs">
+                            <div>
+                              <span className="font-bold text-slate-900 mr-2">{String(r.fecha_evento).slice(0, 10)}</span>
+                              <span className="font-semibold text-slate-700 mr-2">{r.turno_nombre || 'Turno'}</span>
+                              <span className="font-mono text-[11px] text-slate-500">{r.codigo_reserva}</span>
+                            </div>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                              r.estado === 'OCUPADO'
+                                ? 'bg-rose-100 text-rose-800'
+                                : ['RESERVADO', 'CONFIRMADA'].includes(r.estado)
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {r.estado}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
+                );
+              })()}
 
               {/* TAB 5: MANEJO DE CAJA */}
               {activeTab === 'caja' && (
@@ -1557,6 +1820,93 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
             </div>
           )}
         </div>
+
+        {/* Modal Emergente para Modificar Bloqueo Administrativo (sin montos) */}
+        {bloqueoEditando && (
+          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+              <div className="flex items-center justify-between mb-1">
+                <h4 className="text-base font-extrabold text-slate-900">
+                  Modificar Fecha Bloqueada
+                </h4>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-slate-200 text-[#173B5E]">
+                  Bloqueado
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mb-4">
+                Editá la fecha, turno o motivo del bloqueo interno BLOQ-{bloqueoEditando.id}.
+              </p>
+
+              <form onSubmit={handleGuardarEdicionBloqueo} className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Fecha *</label>
+                  <input
+                    type="date"
+                    required
+                    value={bloqueoEditando.fecha}
+                    onChange={(e) => {
+                      setBloqueoEditando(prev => ({ ...prev, fecha: e.target.value }));
+                      setEditBloqueoFeedback(null);
+                    }}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Turno</label>
+                  <select
+                    value={bloqueoEditando.turno_id}
+                    onChange={(e) => {
+                      setBloqueoEditando(prev => ({ ...prev, turno_id: e.target.value }));
+                      setEditBloqueoFeedback(null);
+                    }}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                  >
+                    <option value="">Todo el día (todos los turnos)</option>
+                    {turnos.map(t => (
+                      <option key={t.id} value={t.id}>{t.nombre}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Motivo breve (opcional)</label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Mantenimiento de pileta, Uso familiar..."
+                    value={bloqueoEditando.motivo}
+                    onChange={(e) => setBloqueoEditando(prev => ({ ...prev, motivo: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                  />
+                </div>
+
+                {editBloqueoFeedback && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-semibold flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <span>{editBloqueoFeedback.texto}</span>
+                  </div>
+                )}
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-xl bg-[#173B5E] hover:bg-[#122f4b] text-white font-bold"
+                  >
+                    Guardar Cambios
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBloqueoEditando(null);
+                      setEditBloqueoFeedback(null);
+                    }}
+                    className="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
 
         {/* Modal Emergente para Indicar Motivo de Rechazo / Cancelación */}
         {reservaRechazo && (
