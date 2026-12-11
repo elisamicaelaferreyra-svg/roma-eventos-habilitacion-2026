@@ -11,7 +11,6 @@ import {
   Award,
   DollarSign,
   BarChart3,
-  FileSpreadsheet,
   PieChart as PieChartIcon
 } from 'lucide-react';
 import {
@@ -82,7 +81,6 @@ export default function AdminReportesTab({ onMensaje }) {
   const [anioSeleccionado, setAnioSeleccionado] = useState(anioActual);
   const [compararAnterior, setCompararAnterior] = useState(false);
   const [loadingStats, setLoadingStats] = useState(false);
-  const [exportando, setExportando] = useState('');
   const [stats, setStats] = useState(null);
 
   // Estado Seguimiento de Eventos (tabla clásica + motivos de rechazo)
@@ -137,23 +135,6 @@ export default function AdminReportesTab({ onMensaje }) {
       cargarReporte();
     }
   }, [vista, categoria, desde, hasta]);
-
-  const handleExportarAnual = async (formato) => {
-    setExportando(formato);
-    try {
-      if (formato === 'csv') {
-        await api.descargarCsvEstadisticas(anioSeleccionado);
-        onMensaje({ tipo: 'exito', texto: `Resumen anual ${anioSeleccionado} exportado en CSV correctamente.` });
-      } else {
-        await api.descargarPdfEstadisticas(anioSeleccionado);
-        onMensaje({ tipo: 'exito', texto: `Resumen anual ${anioSeleccionado} exportado en PDF correctamente.` });
-      }
-    } catch {
-      onMensaje({ tipo: 'error', texto: `Error al exportar el resumen anual en ${formato.toUpperCase()}.` });
-    } finally {
-      setExportando('');
-    }
-  };
 
   const handleDescargarPdfSeguimiento = async () => {
     setDescargandoPdfRep(true);
@@ -241,8 +222,8 @@ export default function AdminReportesTab({ onMensaje }) {
 
       {vista === 'estadisticas' ? (
         <div className="space-y-6">
-          {/* Barra Superior: Filtro por Año + Exportación Rápida */}
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {/* Barra Superior: Filtro por Año */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-[#173B5E]" />
@@ -265,26 +246,9 @@ export default function AdminReportesTab({ onMensaje }) {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleExportarAnual('csv')}
-                disabled={Boolean(exportando)}
-                className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold text-xs flex items-center gap-1.5 disabled:opacity-50 transition-colors"
-              >
-                <FileSpreadsheet className="w-4 h-4" />
-                <span>{exportando === 'csv' ? 'Exportando...' : 'Exportar Resumen Anual (CSV)'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleExportarAnual('pdf')}
-                disabled={Boolean(exportando)}
-                className="px-3.5 py-2 rounded-xl bg-[#173B5E] hover:bg-[#122f4b] text-white font-bold text-xs flex items-center gap-1.5 disabled:opacity-50 shadow-xs transition-colors"
-              >
-                <Download className="w-4 h-4 text-sky-300" />
-                <span>{exportando === 'pdf' ? 'Generando PDF...' : 'PDF Anual'}</span>
-              </button>
-            </div>
+            <span className="text-[11px] font-semibold text-slate-500">
+              Visualización interactiva en pantalla de KPIs y gráficos anuales
+            </span>
           </div>
 
           {/* 1. Cuatro Tarjetas KPI de Resumen Anual */}

@@ -36,16 +36,18 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
   const [filtroEstado, setFiltroEstado] = useState('');
   const [mensaje, setMensaje] = useState(null);
 
-  // New Photo form
+  // New Photo form (únicamente subida directa de archivos desde dispositivo)
   const [nuevaFotoTitulo, setNuevaFotoTitulo] = useState('');
   const [nuevaFotoDesc, setNuevaFotoDesc] = useState('');
-  const [nuevaFotoUrl, setNuevaFotoUrl] = useState('');
+  const [archivoFoto, setArchivoFoto] = useState(null);
+  const [previewFotoUrl, setPreviewFotoUrl] = useState('');
   const [nuevaFotoOrden, setNuevaFotoOrden] = useState(1);
   const [subiendoFoto, setSubiendoFoto] = useState(false);
   const [procesandoArchivo, setProcesandoArchivo] = useState(false);
   const [confirmacionSalida, setConfirmacionSalida] = useState(null); // 'cerrar_panel' | 'cerrar_sesion' | null
   const [cambiosPendientes, setCambiosPendientes] = useState(false);
   const [storageMode, setStorageMode] = useState('unknown');
+  const [cloudinaryActivo, setCloudinaryActivo] = useState(false);
   const [fotoFeedback, setFotoFeedback] = useState(null);
 
   // New & Edit Block form
@@ -101,6 +103,12 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
       }
       if (resHealth?.storage) {
         setStorageMode(resHealth.storage);
+      }
+      if (typeof resHealth?.cloudinary === 'boolean') {
+        setCloudinaryActivo(
+          resHealth.cloudinary ||
+          Boolean(import.meta.env.VITE_CLOUDINARY_CLOUD_NAME && import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET)
+        );
       }
     } catch (err) {
       console.error('Error cargando datos de admin:', err);
@@ -314,14 +322,29 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
     }
   };
 
-  // Cargar y comprimir archivo local de imagen para el carrusel
+  // Limpiar selección de archivo local
+  const limpiarArchivoSeleccionado = () => {
+    setArchivoFoto(null);
+    setPreviewFotoUrl('');
+    setCambiosPendientes(false);
+  };
+
+  // Cargar y optimizar archivo local (File) desde galería o computadora
   const handleArchivoFoto = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!file.type || !file.type.startsWith('image/')) {
+      const errObj = { tipo: 'error', texto: 'Seleccioná un archivo de imagen válido (JPG, PNG o WEBP).' };
+      setMensaje(errObj);
+      setFotoFeedback(errObj);
+      e.target.value = '';
+      return;
+    }
     if (file.size > 15 * 1024 * 1024) {
       const errObj = { tipo: 'error', texto: 'La imagen supera 15 MB. Seleccioná una imagen más liviana.' };
       setMensaje(errObj);
       setFotoFeedback(errObj);
+      e.target.value = '';
       return;
     }
 
@@ -329,10 +352,9 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
     setMensaje(null);
     setFotoFeedback(null);
 
-    // Si no escribió título, sugerir nombre del archivo sin extensión
+    const nombreBase = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]+/g, ' ').trim() || 'Foto RomaEventos';
     if (!nuevaFotoTitulo.trim()) {
-      const nombreLimpio = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]+/g, ' ');
-      setNuevaFotoTitulo(nombreLimpio || 'Foto RomaEventos');
+      setNuevaFotoTitulo(nombreBase);
     }
 
     const reader = new FileReader();
@@ -354,18 +376,33 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0, width, height);
-          const compressed = canvas.toDataURL('image/jpeg', 0.78);
-          setNuevaFotoUrl(compressed);
-          setCambiosPendientes(true);
+
+          canvas.toBlob(
+            (blob) => {
+              if (blob) {
+                const fileOptimizado = new File([blob], `${nombreBase}.jpg`, { type: 'image/jpeg' });
+                setArchivoFoto(fileOptimizado);
+                setPreviewFotoUrl(canvas.toDataURL('image/jpeg', 0.80));
+              } else {
+                setArchivoFoto(file);
+                setPreviewFotoUrl(dataUrl);
+              }
+              setCambiosPendientes(true);
+              setProcesandoArchivo(false);
+            },
+            'image/jpeg',
+            0.80
+          );
         } catch {
-          setNuevaFotoUrl(dataUrl);
+          setArchivoFoto(file);
+          setPreviewFotoUrl(dataUrl);
           setCambiosPendientes(true);
-        } finally {
           setProcesandoArchivo(false);
         }
       };
       img.onerror = () => {
-        setNuevaFotoUrl(dataUrl);
+        setArchivoFoto(file);
+        setPreviewFotoUrl(dataUrl);
         setCambiosPendientes(true);
         setProcesandoArchivo(false);
       };
@@ -381,11 +418,11 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
     e.target.value = '';
   };
 
-  // Agregar y guardar foto en el carrusel
+  // Subir archivo (FormData / Cloudinary) y guardar URL resultante en la base de datos
   const handleAgregarFoto = async (e) => {
     e.preventDefault();
-    if (!nuevaFotoUrl.trim()) {
-      const errObj = { tipo: 'error', texto: 'Seleccioná un archivo de foto o pegá una URL antes de guardar.' };
+    if (!archivoFoto) {
+      const errObj = { tipo: 'error', texto: 'Elegí un archivo de foto desde tu dispositivo antes de guardar.' };
       setMensaje(errObj);
       setFotoFeedback(errObj);
       return;
@@ -393,20 +430,55 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
     setSubiendoFoto(true);
     setMensaje(null);
     setFotoFeedback(null);
+
     try {
-      const res = await api.createFoto({
-        titulo: nuevaFotoTitulo.trim() || 'Predio RomaEventos',
-        descripcion: nuevaFotoDesc.trim(),
-        imagen_url: nuevaFotoUrl.trim(),
-        orden: parseInt(nuevaFotoOrden, 10) || (fotos.length + 1)
-      });
+      const tituloFinal = nuevaFotoTitulo.trim() || 'Predio RomaEventos';
+      const descFinal = nuevaFotoDesc.trim();
+      const ordenFinal = parseInt(nuevaFotoOrden, 10) || (fotos.length + 1);
+
+      let res;
+      // Si el frontend tiene preset sin firmar de Cloudinary, subir directo y enviar solo secure_url al backend
+      const tienePresetFrontend = Boolean(
+        import.meta.env.VITE_CLOUDINARY_CLOUD_NAME && import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET
+      );
+
+      if (tienePresetFrontend) {
+        let secureUrl;
+        try {
+          secureUrl = await api.uploadFotoCloudinaryDirecto(archivoFoto);
+        } catch (cloudErr) {
+          const errObj = { tipo: 'error', texto: `Error al subir a Cloudinary: ${cloudErr.message}` };
+          setMensaje(errObj);
+          setFotoFeedback(errObj);
+          return;
+        }
+        res = await api.createFoto({
+          titulo: tituloFinal,
+          descripcion: descFinal,
+          imagen_url: secureUrl,
+          orden: ordenFinal
+        });
+      } else {
+        // Subida vía Multer + Cloudinary en el backend (FormData)
+        const formData = new FormData();
+        formData.append('imagen', archivoFoto);
+        formData.append('titulo', tituloFinal);
+        formData.append('descripcion', descFinal);
+        formData.append('orden', String(ordenFinal));
+        res = await api.createFoto(formData);
+      }
+
       if (res.success) {
-        const okObj = { tipo: 'exito', texto: '¡Foto subida y guardada en el servidor correctamente!' };
+        const okObj = {
+          tipo: 'exito',
+          texto: res.message || '¡Foto subida y guardada correctamente en el carrusel!'
+        };
         setMensaje(okObj);
         setFotoFeedback(okObj);
         setNuevaFotoTitulo('');
         setNuevaFotoDesc('');
-        setNuevaFotoUrl('');
+        setArchivoFoto(null);
+        setPreviewFotoUrl('');
         setNuevaFotoOrden(fotos.length + 2);
         setCambiosPendientes(false);
         await cargarDatos();
@@ -415,12 +487,26 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
         if (res.status === 401) {
           handleLogout();
         }
-        const errObj = { tipo: 'error', texto: res.message || 'No se pudo guardar la foto en el servidor.' };
+        const prefijo =
+          res.etapa === 'cloudinary'
+            ? 'Error al subir la imagen a Cloudinary: '
+            : res.etapa === 'database'
+            ? 'Error al guardar en la base de datos: '
+            : '';
+        const errObj = {
+          tipo: 'error',
+          texto: res.message?.startsWith('Error') || res.message?.startsWith('Falló')
+            ? res.message
+            : `${prefijo}${res.message || 'No se pudo guardar la foto en el servidor.'}`
+        };
         setMensaje(errObj);
         setFotoFeedback(errObj);
       }
     } catch (err) {
-      const errObj = { tipo: 'error', texto: 'Error de conexión con el servidor al subir la foto. Verificá que el backend esté activo.' };
+      const errObj = {
+        tipo: 'error',
+        texto: 'Error de conexión con el servidor al subir la foto. Verificá que el backend esté activo.'
+      };
       setMensaje(errObj);
       setFotoFeedback(errObj);
     } finally {
@@ -1134,19 +1220,29 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
                   <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs text-slate-600 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="space-y-1">
                       <div>
-                        📸 <strong>Gestión de Carrusel de Fotos:</strong> Subí fotos desde tu PC/celular o pegá una URL, y presioná <strong>"Guardar y Subir Foto al Carrusel"</strong> para conservarlas.
+                        📸 <strong>Gestión de Carrusel de Fotos:</strong> Subí fotos directamente desde tu PC o celular y presioná <strong>"Guardar y Subir Foto al Carrusel"</strong>.
                       </div>
-                      <div className="text-[11px] flex items-center gap-1.5">
-                        <span className={`inline-block w-2 h-2 rounded-full ${
-                          storageMode === 'postgres' ? 'bg-emerald-500' : storageMode === 'json-file' ? 'bg-amber-500' : 'bg-slate-400'
-                        }`} />
-                        {storageMode === 'postgres' ? (
-                          <span className="text-emerald-700 font-semibold">Base de datos PostgreSQL conectada (guardado permanente en la nube).</span>
-                        ) : storageMode === 'json-file' ? (
-                          <span className="text-amber-700 font-semibold">Almacenamiento local JSON activo (conectá PostgreSQL / DATABASE_URL en Render para que no se borre si el servicio reinicia).</span>
-                        ) : (
-                          <span className="text-slate-500">Verificando conexión con el servidor...</span>
-                        )}
+                      <div className="text-[11px] flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className={`inline-block w-2 h-2 rounded-full ${
+                            storageMode === 'postgres' ? 'bg-emerald-500' : storageMode === 'json-file' ? 'bg-amber-500' : 'bg-slate-400'
+                          }`} />
+                          {storageMode === 'postgres' ? (
+                            <span className="text-emerald-700 font-semibold">PostgreSQL conectado (guardado permanente).</span>
+                          ) : storageMode === 'json-file' ? (
+                            <span className="text-amber-700 font-semibold">Almacenamiento local JSON activo.</span>
+                          ) : (
+                            <span className="text-slate-500">Verificando conexión con el servidor...</span>
+                          )}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className={`inline-block w-2 h-2 rounded-full ${
+                            cloudinaryActivo ? 'bg-sky-500' : 'bg-slate-400'
+                          }`} />
+                          <span className={cloudinaryActivo ? 'text-sky-700 font-semibold' : 'text-slate-500'}>
+                            {cloudinaryActivo ? 'Cloudinary activo (almacenamiento externo).' : 'Cloudinary pendiente de credenciales en Render.'}
+                          </span>
+                        </span>
                       </div>
                     </div>
                     {fotos.length > 0 && (
@@ -1180,30 +1276,24 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
                       Subir y Guardar Nueva Foto en el Carrusel
                     </h4>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end text-xs">
-                      <div>
-                        <label className="block font-bold text-slate-600 mb-1">1. Subir archivo desde tu PC / Celular</label>
-                        <label className="w-full px-3 py-2.5 rounded-xl border-2 border-dashed border-brand-400 bg-brand-50/50 hover:bg-brand-50 text-brand-700 font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors">
-                          <Upload className="w-4 h-4" />
-                          <span>{procesandoArchivo ? 'Procesando imagen...' : 'Elegir Foto desde mi Dispositivo'}</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={handleArchivoFoto}
-                            className="hidden"
-                          />
-                        </label>
-                      </div>
-                      <div>
-                        <label className="block font-bold text-slate-600 mb-1">O pegar URL de la imagen (opcional)</label>
+                    <div className="text-xs">
+                      <label className="block font-bold text-slate-600 mb-1.5">Archivo de imagen desde tu dispositivo *</label>
+                      <label className="w-full px-4 py-4 rounded-xl border-2 border-dashed border-brand-400 bg-brand-50/50 hover:bg-brand-50 text-brand-700 font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors">
+                        <Upload className="w-4 h-4" />
+                        <span>
+                          {procesandoArchivo
+                            ? 'Optimizando imagen...'
+                            : archivoFoto
+                            ? `Archivo seleccionado: ${archivoFoto.name} (clic para cambiar)`
+                            : 'Elegir Foto desde mi PC o Galería'}
+                        </span>
                         <input
-                          type="text"
-                          placeholder="https://... o /quincho.jpg"
-                          value={nuevaFotoUrl.startsWith('data:image') ? '(Imagen seleccionada desde tu dispositivo lista para guardar)' : nuevaFotoUrl}
-                          onChange={(e) => setNuevaFotoUrl(e.target.value)}
-                          className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                          type="file"
+                          accept="image/*"
+                          onChange={handleArchivoFoto}
+                          className="hidden"
                         />
-                      </div>
+                      </label>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
@@ -1240,18 +1330,20 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
                       />
                     </div>
 
-                    {nuevaFotoUrl && (
+                    {previewFotoUrl && (
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-emerald-50/70 rounded-xl border border-emerald-200">
                         <div className="flex items-center gap-3">
-                          <img src={nuevaFotoUrl} alt="Vista previa" className="w-24 h-16 object-cover rounded-lg border border-white shadow-xs" />
+                          <img src={previewFotoUrl} alt="Vista previa" className="w-24 h-16 object-cover rounded-lg border border-white shadow-xs" />
                           <div className="text-xs">
                             <span className="font-extrabold text-emerald-900 block">Vista previa lista</span>
-                            <span className="text-emerald-700 text-[11px]">Hacé clic en el botón verde para guardar y publicarla.</span>
+                            <span className="text-emerald-700 text-[11px]">
+                              {archivoFoto ? `${archivoFoto.name} • ` : ''}Hacé clic en el botón verde para subir y guardar.
+                            </span>
                           </div>
                         </div>
                         <button
                           type="button"
-                          onClick={() => setNuevaFotoUrl('')}
+                          onClick={limpiarArchivoSeleccionado}
                           className="text-xs font-bold text-rose-600 hover:underline self-start sm:self-center"
                         >
                           Quitar selección
@@ -1262,15 +1354,15 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
                     <div className="flex flex-wrap items-center gap-3 pt-1">
                       <button
                         type="submit"
-                        disabled={subiendoFoto || procesandoArchivo || !nuevaFotoUrl.trim()}
+                        disabled={subiendoFoto || procesandoArchivo || !archivoFoto}
                         className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-extrabold rounded-xl text-xs sm:text-sm shadow-md inline-flex items-center gap-2 transition-all"
                       >
                         <Save className="w-4 h-4" />
                         {subiendoFoto ? 'Subiendo y guardando...' : 'Guardar y Subir Foto al Carrusel'}
                       </button>
-                      {!nuevaFotoUrl.trim() && (
+                      {!archivoFoto && (
                         <span className="text-[11px] text-slate-400">
-                          Primero elegí una foto desde tu dispositivo o pegá una URL.
+                          Primero elegí una foto desde tu PC o celular.
                         </span>
                       )}
                     </div>

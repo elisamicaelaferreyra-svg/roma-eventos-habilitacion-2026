@@ -9,16 +9,25 @@
     "init-db": "node src/database/initDb.js",
     "test": "node --test tests/exhaustive.test.js"
   },
-  "keywords": ["quincho", "eventos", "reservas", "presupuestos", "postgresql", "express"],
+  "keywords": [
+    "quincho",
+    "eventos",
+    "reservas",
+    "presupuestos",
+    "postgresql",
+    "express"
+  ],
   "author": "Elisa Micaela Ferreyra",
   "license": "ISC",
   "dependencies": {
     "bcryptjs": "^2.4.3",
+    "cloudinary": "^2.11.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.21.1",
     "express-validator": "^7.2.0",
     "jsonwebtoken": "^9.0.2",
+    "multer": "^2.5.0",
     "pdfkit": "^0.15.0",
     "pg": "^8.13.1"
   }

@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 require('dotenv').config();
 const db = require('./config/db');
+const { isCloudinaryConfigured } = require('./config/cloudinary');
 
 const authRoutes = require('./routes/authRoutes');
 const turnosRoutes = require('./routes/turnosRoutes');
@@ -55,12 +56,19 @@ app.get('/api/health', (req, res) => {
     app: 'RomaEventos - Sistema Web de Gestión y Alquiler',
     author: 'Elisa Micaela Ferreyra - Habilitación Profesional 2026',
     storage: db.isPostgresConnected() ? 'postgres' : 'json-file',
+    cloudinary: isCloudinaryConfigured(),
     timestamp: new Date()
   });
 });
 
 // Middleware de manejo de errores
 app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({
+      success: false,
+      message: 'El archivo o petición supera el límite permitido de 25 MB.'
+    });
+  }
   console.error('Error no controlado:', err);
   res.status(500).json({ success: false, message: 'Ocurrió un error en el servidor.' });
 });

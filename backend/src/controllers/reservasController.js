@@ -934,45 +934,6 @@ exports.descargarPdfEstadisticas = async (req, res) => {
   }
 };
 
-// Exportar Resumen Anual en CSV (Admin)
-exports.descargarCsvEstadisticas = async (req, res) => {
-  try {
-    const { anio, kpis, mensual } = await construirEstadisticasAnuales(req.query.anio);
-    const lineas = [
-      'Mes,Cant. Reservas,Ingresos Base ($),Ingresos Adicionales ($),Total Facturado ($),Cobrado ($),Proyectado ($),Ticket Promedio ($)'
-    ];
-    mensual.forEach(m => {
-      lineas.push([
-        m.nombre,
-        m.cantidad_reservas,
-        m.ingresos_base,
-        m.ingresos_adicionales,
-        m.facturacion_total,
-        m.ingresos_cobrados,
-        m.ingresos_proyectados,
-        m.ticket_promedio
-      ].join(','));
-    });
-    lineas.push([
-      `TOTAL ${anio}`,
-      kpis.cantidad_reservas,
-      kpis.ingresos_base,
-      kpis.ingresos_adicionales,
-      kpis.facturacion_total,
-      kpis.ingresos_cobrados,
-      kpis.ingresos_proyectados,
-      kpis.ticket_promedio
-    ].join(','));
-
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename=Resumen_Anual_RomaEventos_${anio}.csv`);
-    return res.send('\uFEFF' + lineas.join('\n'));
-  } catch (error) {
-    console.error('Error al generar CSV de estadísticas:', error);
-    return res.status(500).json({ success: false, message: 'Error al exportar CSV del resumen anual.' });
-  }
-};
-
 // Descargar comprobante oficial de reserva en PDF
 exports.descargarPdfReserva = async (req, res) => {
   try {

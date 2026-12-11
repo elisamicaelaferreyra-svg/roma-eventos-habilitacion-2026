@@ -212,36 +212,6 @@ export const api = {
     });
     return res.json();
   },
-  descargarPdfEstadisticas: async (anio) => {
-    const query = anio ? `?anio=${encodeURIComponent(anio)}` : '';
-    const res = await fetch(`${API_BASE}/reservas/estadisticas/pdf${query}`, {
-      headers: getAuthHeader()
-    });
-    if (!res.ok) throw new Error('Error al descargar PDF de resumen anual');
-    const blob = await res.blob();
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Resumen_Anual_RomaEventos_${anio || new Date().getFullYear()}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  },
-  descargarCsvEstadisticas: async (anio) => {
-    const query = anio ? `?anio=${encodeURIComponent(anio)}` : '';
-    const res = await fetch(`${API_BASE}/reservas/estadisticas/csv${query}`, {
-      headers: getAuthHeader()
-    });
-    if (!res.ok) throw new Error('Error al descargar CSV de resumen anual');
-    const blob = await res.blob();
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Resumen_Anual_RomaEventos_${anio || new Date().getFullYear()}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  },
   registrarPago: async (reservaId, pagoData) => {
     const res = await fetch(`${API_BASE}/reservas/${reservaId}/pagos`, {
       method: 'POST',
@@ -358,21 +328,50 @@ export const api = {
     const res = await fetch(`${API_BASE}/fotos?todos=${todos}`);
     return res.json();
   },
-  createFoto: async (fotoData) => {
+  uploadFotoCloudinaryDirecto: async (file) => {
+    const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+    const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
+    if (!cloudName || !uploadPreset) {
+      return null;
+    }
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('upload_preset', uploadPreset);
+    formData.append('folder', 'romaeventos');
+
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+      method: 'POST',
+      body: formData
+    });
+    const data = await res.json();
+    if (!res.ok || !data.secure_url) {
+      throw new Error(data.error?.message || 'Error al subir la imagen a Cloudinary.');
+    }
+    return data.secure_url;
+  },
+  createFoto: async (payload) => {
+    const esFormData = typeof FormData !== 'undefined' && payload instanceof FormData;
     const res = await fetch(`${API_BASE}/fotos`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeader()
-      },
-      body: JSON.stringify(fotoData)
+      headers: esFormData
+        ? getAuthHeader()
+        : {
+            'Content-Type': 'application/json',
+            ...getAuthHeader()
+          },
+      body: esFormData ? payload : JSON.stringify(payload)
     });
     const text = await res.text();
     try {
       const data = JSON.parse(text);
       return { status: res.status, ...data };
     } catch {
-      return { success: false, status: res.status, message: `Error del servidor (${res.status}). Verificá que la imagen no sea demasiado pesada o que el backend esté activo.` };
+      return {
+        success: false,
+        status: res.status,
+        etapa: 'servidor',
+        message: `Error del servidor (${res.status}). Verificá que la imagen no sea demasiado pesada o que el backend esté activo.`
+      };
     }
   },
   updateFoto: async (id, fotoData) => {

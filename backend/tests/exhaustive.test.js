@@ -26,15 +26,16 @@ let cajaMovId = null;
 
 // Ejecuta peticiones HTTP reales a través del pipeline completo de Express (sin abrir puertos TCP)
 function req(endpoint, options = {}) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const method = (options.method || 'GET').toUpperCase();
-    const rawBody = options.body || '';
+    const rawBody = options.rawBuffer || options.body || '';
+    const extraHeaders = Object.fromEntries(
+      Object.entries(options.headers || {}).map(([k, v]) => [k.toLowerCase(), v])
+    );
     const headers = {
-      'content-type': 'application/json',
+      ...(options.omitContentType ? {} : { 'content-type': 'application/json' }),
       ...(rawBody ? { 'content-length': String(Buffer.byteLength(rawBody)) } : {}),
-      ...Object.fromEntries(
-        Object.entries(options.headers || {}).map(([k, v]) => [k.toLowerCase(), v])
-      )
+      ...extraHeaders
     };
 
     const socket = new PassThrough();
@@ -81,14 +82,15 @@ function req(endpoint, options = {}) {
       resolve({ status: mockRes.statusCode, headers: resHeaders, buffer: buf, text, json });
     });
 
-    app(mockReq, mockRes, (err) => {
-      if (err) reject(err);
-    });
+    app(mockReq, mockRes);
 
-    if (rawBody) {
-      mockReq.push(Buffer.from(rawBody));
-    }
-    mockReq.push(null);
+    setImmediate(() => {
+      if (rawBody) {
+        mockReq.push(Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody));
+      }
+      mockReq.complete = true;
+      mockReq.push(null);
+    });
   });
 }
 
@@ -512,19 +514,29 @@ describe('Suite Exhaustiva - Sistema RomaEventos', () => {
     assert.equal(delMov.status, 200);
   });
 
-  // MÓDULO 6: CARRUSEL DE FOTOS Y PERSISTENCIA TRAS RESERVAS Y REINICIO
-  it('TC-16: Admin sube/edita foto, la reserva no la borra y persiste al recargar almacenamiento', async () => {
+  // MÓDULO 6: CARRUSEL DE FOTOS, MULTER FORMDATA Y PERSISTENCIA
+  it('TC-16: Admin sube foto por FormData (Multer), la reserva no la borra y persiste al recargar', async () => {
+    const boundary = '----RomaBoundary7d9';
+    const bodyMultipart = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="titulo"\r\n\r\nPileta Nocturna Real\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="descripcion"\r\n\r\nFoto cargada vía Multer\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="orden"\r\n\r\n2\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="imagen"; filename="pileta.jpg"\r\nContent-Type: image/jpeg\r\n\r\n`),
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]),
+      Buffer.from(`\r\n--${boundary}--\r\n`)
+    ]);
+
     const nuevaFoto = await req('/api/fotos', {
       method: 'POST',
-      headers: authHdr(),
-      body: JSON.stringify({
-        titulo: 'Pileta Nocturna Real',
-        descripcion: 'Foto cargada en test exhaustivo',
-        imagen_url: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
-        orden: 2
-      })
+      omitContentType: true,
+      headers: {
+        ...authHdr(),
+        'content-type': `multipart/form-data; boundary=${boundary}`
+      },
+      rawBuffer: bodyMultipart
     });
-    assert.equal(nuevaFoto.status, 201);
+    assert.equal(nuevaFoto.status, 201, JSON.stringify(nuevaFoto.json));
+    assert.ok(['cloudinary', 'base64-fallback'].includes(nuevaFoto.json.storage_imagen));
     fotoTestId = nuevaFoto.json.data.id;
 
     const resLuegoFoto = await req('/api/reservas', {
@@ -591,10 +603,11 @@ describe('Suite Exhaustiva - Sistema RomaEventos', () => {
   });
 
   // MÓDULO 8: RUTAS FRONTEND, SEGURIDAD DE /admin Y LIMPIEZA DE INTERFAZ PÚBLICA
-  it('TC-18: Frontend separa / y /admin sin botones de Admin públicos y exige credenciales', () => {
+  it('TC-18: Frontend separa / y /admin sin botones Admin públicos, sin input URL ni botón CSV', () => {
     const navbar = fs.readFileSync(path.resolve(__dirname, '../../frontend/src/components/Navbar.jsx'), 'utf8');
     const appJsx = fs.readFileSync(path.resolve(__dirname, '../../frontend/src/App.jsx'), 'utf8');
     const adminJsx = fs.readFileSync(path.resolve(__dirname, '../../frontend/src/components/AdminModal.jsx'), 'utf8');
+    const repJsx = fs.readFileSync(path.resolve(__dirname, '../../frontend/src/components/admin/AdminReportesTab.jsx'), 'utf8');
 
     assert.equal(/Acceso Admin/i.test(navbar), false);
     assert.equal(/Panel Admin/i.test(appJsx), false);
@@ -603,10 +616,12 @@ describe('Suite Exhaustiva - Sistema RomaEventos', () => {
     assert.match(adminJsx, /api\.verifySession/);
     assert.match(adminJsx, /Volver al sitio público/);
     assert.equal(adminJsx.includes("useState('Admin2026!')"), false);
+    assert.equal(/pegar URL de la imagen/i.test(adminJsx), false);
+    assert.equal(/FileSpreadsheet|descargarCsvEstadisticas/i.test(repJsx), false);
   });
 
-  // MÓDULO 9: ESTADÍSTICAS ANUALES, KPIs Y EXPORTACIÓN CSV/PDF
-  it('TC-19: Estadísticas anuales agrupan 12 meses, discriminan cobrado/proyectado, excluyen bloqueos y exportan CSV/PDF', async () => {
+  // MÓDULO 9: ESTADÍSTICAS ANUALES Y KPIs
+  it('TC-19: Estadísticas anuales agrupan 12 meses, discriminan cobrado/proyectado y excluyen bloqueos', async () => {
     const statsAntes = await req('/api/reservas/estadisticas?anio=2026', { headers: authHdr() });
     assert.equal(statsAntes.status, 200);
     assert.equal(statsAntes.json.data.mensual.length, 12);
@@ -639,14 +654,8 @@ describe('Suite Exhaustiva - Sistema RomaEventos', () => {
     assert.equal(statsVacio.json.data.kpis.cantidad_reservas, 0);
     assert.equal(statsVacio.json.data.kpis.mes_record, null);
 
-    // Exportación CSV y PDF anual
-    const csv = await req('/api/reservas/estadisticas/csv?anio=2026', { headers: authHdr() });
-    assert.equal(csv.status, 200);
-    assert.match(csv.text, /Diciembre/);
-    assert.match(csv.text, /TOTAL 2026/);
-
-    const pdf = await req('/api/reservas/estadisticas/pdf?anio=2026', { headers: authHdr() });
-    assert.equal(pdf.status, 200);
-    assert.ok(pdf.text.startsWith('%PDF'));
+    // Exportación CSV eliminada -> ruta ya no existe (404)
+    const csvEliminado = await req('/api/reservas/estadisticas/csv?anio=2026', { headers: authHdr() });
+    assert.equal(csvEliminado.status, 404);
   });
 });

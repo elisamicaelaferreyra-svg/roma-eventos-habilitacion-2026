@@ -14,7 +14,6 @@ router.get('/reportes', authMiddleware, adminOnly, reservasController.getReporte
 router.get('/reportes/pdf', authMiddleware, adminOnly, reservasController.descargarPdfReportes);
 router.get('/estadisticas', authMiddleware, adminOnly, reservasController.getEstadisticasAnuales);
 router.get('/estadisticas/pdf', authMiddleware, adminOnly, reservasController.descargarPdfEstadisticas);
-router.get('/estadisticas/csv', authMiddleware, adminOnly, reservasController.descargarCsvEstadisticas);
 
 // Descargar comprobante oficial en PDF
 router.get('/:id/pdf', reservasController.descargarPdfReserva);
