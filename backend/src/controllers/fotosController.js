@@ -183,7 +183,10 @@ exports.crearFoto = async (req, res) => {
 // Actualizar foto (título, descripción, activo, orden) (Admin)
 exports.actualizarFoto = async (req, res) => {
   try {
-    const { id } = req.params;
+    const idNum = parseInt(req.params.id, 10);
+    if (!Number.isInteger(idNum) || idNum <= 0) {
+      return res.status(400).json({ success: false, message: 'ID de foto inválido.' });
+    }
     const { titulo, etiqueta, descripcion, imagen_url, orden, activo } = req.body;
 
     const tituloFinal = titulo !== undefined ? String(titulo).trim().slice(0, 150) : null;
@@ -212,14 +215,14 @@ exports.actualizarFoto = async (req, res) => {
         imagen_url !== undefined ? String(imagen_url).trim() : null,
         Number.isFinite(ordenFinal) ? ordenFinal : null,
         activo !== undefined ? Boolean(activo) : null,
-        id
+        idNum
       ]);
       if (result.rowCount === 0) {
         return res.status(404).json({ success: false, message: 'Foto no encontrada.' });
       }
       fotoActualizada = result.rows[0];
     } else {
-      const f = (db.memoryDb.fotos_carrusel || []).find(item => item.id === parseInt(id, 10));
+      const f = (db.memoryDb.fotos_carrusel || []).find(item => item.id === idNum);
       if (!f) {
         return res.status(404).json({ success: false, message: 'Foto no encontrada.' });
       }
@@ -239,24 +242,35 @@ exports.actualizarFoto = async (req, res) => {
       data: fotoActualizada
     });
   } catch (error) {
-    console.error('Error al actualizar foto:', error);
-    return res.status(500).json({ success: false, message: 'Error al actualizar la foto.' });
+    console.error('[FOTOS] Error al actualizar foto en BD:', {
+      code: error.code || null,
+      detail: error.detail || null,
+      message: error.message
+    });
+    return res.status(500).json({
+      success: false,
+      etapa: 'database',
+      message: `Error al actualizar la foto en la base de datos: ${error.message}`
+    });
   }
 };
 
 // Eliminar foto del carrusel (Admin)
 exports.eliminarFoto = async (req, res) => {
   try {
-    const { id } = req.params;
+    const idNum = parseInt(req.params.id, 10);
+    if (!Number.isInteger(idNum) || idNum <= 0) {
+      return res.status(400).json({ success: false, message: 'ID de foto inválido.' });
+    }
 
     if (db.isPostgresConnected()) {
       await ensureFotosTable();
-      const result = await db.query('DELETE FROM fotos_carrusel WHERE id = $1 RETURNING id', [id]);
+      const result = await db.query('DELETE FROM fotos_carrusel WHERE id = $1 RETURNING id', [idNum]);
       if (result.rowCount === 0) {
         return res.status(404).json({ success: false, message: 'Foto no encontrada.' });
       }
     } else {
-      const idx = (db.memoryDb.fotos_carrusel || []).findIndex(item => item.id === parseInt(id, 10));
+      const idx = (db.memoryDb.fotos_carrusel || []).findIndex(item => item.id === idNum);
       if (idx === -1) {
         return res.status(404).json({ success: false, message: 'Foto no encontrada.' });
       }
@@ -269,7 +283,15 @@ exports.eliminarFoto = async (req, res) => {
       message: 'Foto eliminada del carrusel exitosamente.'
     });
   } catch (error) {
-    console.error('Error al eliminar foto:', error);
-    return res.status(500).json({ success: false, message: 'Error al eliminar la foto.' });
+    console.error('[FOTOS] Error al eliminar foto en BD:', {
+      code: error.code || null,
+      detail: error.detail || null,
+      message: error.message
+    });
+    return res.status(500).json({
+      success: false,
+      etapa: 'database',
+      message: `Error al eliminar la foto en la base de datos: ${error.message}`
+    });
   }
 };

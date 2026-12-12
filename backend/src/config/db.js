@@ -445,6 +445,7 @@ async function initPostgresSchemaAndSeed() {
     CREATE TABLE IF NOT EXISTS fotos_carrusel (
       id SERIAL PRIMARY KEY,
       titulo VARCHAR(150) NOT NULL,
+      etiqueta VARCHAR(50),
       descripcion TEXT,
       imagen_url TEXT NOT NULL,
       orden INT NOT NULL DEFAULT 0,
@@ -452,12 +453,14 @@ async function initPostgresSchemaAndSeed() {
       created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
     );
 
+    ALTER TABLE fotos_carrusel ADD COLUMN IF NOT EXISTS etiqueta VARCHAR(50);
+
     CREATE TABLE IF NOT EXISTS movimientos_caja (
       id SERIAL PRIMARY KEY,
-      tipo VARCHAR(20) NOT NULL,
+      tipo VARCHAR(20) NOT NULL CHECK (tipo IN ('INGRESO', 'EGRESO')),
       categoria VARCHAR(50) NOT NULL,
       descripcion TEXT NOT NULL,
-      monto DECIMAL(12,2) NOT NULL,
+      monto DECIMAL(12,2) NOT NULL CHECK (monto > 0),
       metodo_pago VARCHAR(40) NOT NULL DEFAULT 'EFECTIVO',
       reserva_id INT REFERENCES reservas(id) ON DELETE SET NULL,
       fecha_movimiento DATE NOT NULL DEFAULT CURRENT_DATE,
@@ -522,7 +525,14 @@ async function testConnection() {
     console.log('✅ [DATABASE] Conexión exitosa y esquema verificado en PostgreSQL (' + target + ')');
   } catch (error) {
     isPostgresConnected = false;
-    console.warn('⚠️ [DATABASE] PostgreSQL no disponible (' + error.message + ').');
+    console.error('❌ [DATABASE] PostgreSQL no disponible:', {
+      code: error.code || null,
+      message: error.message,
+      hasDatabaseUrl: Boolean(process.env.DATABASE_URL)
+    });
+    if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_URL) {
+      console.error('🚨 [DATABASE] ADVERTENCIA CRÍTICA: Falta DATABASE_URL en producción. Los datos locales se perderán al reiniciar el servicio.');
+    }
     console.log(`💡 [DATABASE] Modo persistencia local JSON activo (${MEMORY_DB_FILE}).`);
   }
 }

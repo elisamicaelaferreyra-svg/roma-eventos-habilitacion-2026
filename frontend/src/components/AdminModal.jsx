@@ -100,6 +100,11 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
         } catch {
           // Ignorar error de localStorage
         }
+      } else {
+        setMensaje({
+          tipo: 'error',
+          texto: resFotos.message || 'No se pudieron cargar las fotos desde el servidor.'
+        });
       }
       if (resHealth?.storage) {
         setStorageMode(resHealth.storage);
@@ -929,6 +934,15 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
           ) : (
             /* Dashboard de Gestión */
             <div>
+              {storageMode === 'json-file' && (
+                <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-center gap-2 font-semibold">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    Base de datos PostgreSQL no detectada en el backend (usando JSON local temporal). En Render, verificá que <code className="font-mono bg-amber-100 px-1 rounded">DATABASE_URL</code> esté configurada para evitar pérdida de datos al reiniciar.
+                  </span>
+                </div>
+              )}
+
               {/* Notificaciones */}
               {mensaje && (
                 <div className={`mb-4 p-3 rounded-xl flex items-center gap-2 text-xs font-semibold ${
@@ -1891,7 +1905,11 @@ export default function AdminModal({ onClose, onDataUpdated, isPage = false }) {
 
               {/* TAB 5: MANEJO DE CAJA */}
               {activeTab === 'caja' && (
-                <AdminCajaTab onMensaje={setMensaje} />
+                <AdminCajaTab
+                  onMensaje={setMensaje}
+                  storageMode={storageMode}
+                  onUnauthorized={handleLogout}
+                />
               )}
 
               {/* TAB 6: REPORTES Y SEGUIMIENTO DE EVENTOS */}

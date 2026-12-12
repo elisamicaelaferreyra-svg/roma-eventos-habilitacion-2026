@@ -74,11 +74,11 @@ async function obtenerMovimientosFiltrados(queryParams) {
       params.push(metodo_pago);
     }
     if (desde) {
-      sql += ` AND m.fecha_movimiento >= $${idx++}`;
+      sql += ` AND m.fecha_movimiento::date >= $${idx++}::date`;
       params.push(desde);
     }
     if (hasta) {
-      sql += ` AND m.fecha_movimiento <= $${idx++}`;
+      sql += ` AND m.fecha_movimiento::date <= $${idx++}::date`;
       params.push(hasta);
     }
     sql += ` ORDER BY m.fecha_movimiento DESC, m.id DESC`;
@@ -119,10 +119,22 @@ async function obtenerMovimientosFiltrados(queryParams) {
 exports.getCaja = async (req, res) => {
   try {
     const data = await obtenerMovimientosFiltrados(req.query);
-    return res.json({ success: true, data });
+    return res.json({
+      success: true,
+      storage: db.isPostgresConnected() ? 'postgres' : 'json-file',
+      data
+    });
   } catch (error) {
-    console.error('Error al consultar caja:', error);
-    return res.status(500).json({ success: false, message: 'Error al consultar movimientos de caja.' });
+    console.error('[CAJA] Error al consultar movimientos en BD:', {
+      code: error.code || null,
+      detail: error.detail || null,
+      message: error.message
+    });
+    return res.status(500).json({
+      success: false,
+      etapa: 'database',
+      message: `Error al consultar movimientos de caja: ${error.message}`
+    });
   }
 };
 
@@ -134,7 +146,7 @@ exports.crearMovimiento = async (req, res) => {
     if (!['INGRESO', 'EGRESO'].includes(tipo)) {
       return res.status(400).json({ success: false, message: 'Tipo inválido (debe ser INGRESO o EGRESO).' });
     }
-    if (!categoria || !descripcion || !String(descripcion).trim()) {
+    if (!categoria || !String(categoria).trim() || !descripcion || !String(descripcion).trim()) {
       return res.status(400).json({ success: false, message: 'Categoría y descripción son obligatorias.' });
     }
     const montoNum = parseFloat(monto);
@@ -142,26 +154,45 @@ exports.crearMovimiento = async (req, res) => {
       return res.status(400).json({ success: false, message: 'El monto debe ser un número mayor a 0.' });
     }
 
-    const fechaFinal = fecha_movimiento || new Date().toISOString().split('T')[0];
-    const metodoFinal = metodo_pago || 'EFECTIVO';
+    const fechaFinal = fecha_movimiento && /^\d{4}-\d{2}-\d{2}$/.test(String(fecha_movimiento).slice(0, 10))
+      ? String(fecha_movimiento).slice(0, 10)
+      : new Date().toISOString().split('T')[0];
+    const categoriaFinal = String(categoria).trim().slice(0, 50);
+    const metodoFinal = String(metodo_pago || 'EFECTIVO').trim().slice(0, 40) || 'EFECTIVO';
+    const reservaIdNum = reserva_id !== undefined && reserva_id !== null && reserva_id !== ''
+      ? parseInt(reserva_id, 10)
+      : null;
+    if (reserva_id !== undefined && reserva_id !== null && reserva_id !== '' && (!Number.isInteger(reservaIdNum) || reservaIdNum <= 0)) {
+      return res.status(400).json({ success: false, message: 'El ID de reserva asociado no es válido.' });
+    }
+
     let nuevo;
 
     if (db.isPostgresConnected()) {
       await ensureCajaTable();
+
+      let usuarioIdValido = null;
+      if (req.user && Number.isInteger(Number(req.user.id))) {
+        const userCheck = await db.query('SELECT id FROM usuarios WHERE id = $1 LIMIT 1', [Number(req.user.id)]);
+        if (userCheck.rowCount > 0) {
+          usuarioIdValido = userCheck.rows[0].id;
+        }
+      }
+
       const sql = `
         INSERT INTO movimientos_caja (tipo, categoria, descripcion, monto, metodo_pago, reserva_id, fecha_movimiento, usuario_id)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8)
         RETURNING *;
       `;
       const result = await db.query(sql, [
         tipo,
-        categoria,
+        categoriaFinal,
         String(descripcion).trim(),
         montoNum,
         metodoFinal,
-        reserva_id || null,
+        reservaIdNum,
         fechaFinal,
-        req.user ? req.user.id : null
+        usuarioIdValido
       ]);
       nuevo = result.rows[0];
     } else {
@@ -170,11 +201,11 @@ exports.crearMovimiento = async (req, res) => {
       nuevo = {
         id: nextId,
         tipo,
-        categoria,
+        categoria: categoriaFinal,
         descripcion: String(descripcion).trim(),
         monto: montoNum,
         metodo_pago: metodoFinal,
-        reserva_id: reserva_id ? parseInt(reserva_id, 10) : null,
+        reserva_id: reservaIdNum,
         fecha_movimiento: fechaFinal,
         usuario_id: req.user ? req.user.id : 1,
         created_at: new Date()
@@ -185,27 +216,41 @@ exports.crearMovimiento = async (req, res) => {
 
     return res.status(201).json({
       success: true,
+      storage: db.isPostgresConnected() ? 'postgres' : 'json-file',
       message: `${tipo === 'INGRESO' ? 'Ingreso' : 'Gasto / Egreso'} registrado en caja correctamente.`,
       data: nuevo
     });
   } catch (error) {
-    console.error('Error al registrar movimiento de caja:', error);
-    return res.status(500).json({ success: false, message: 'Error interno al registrar movimiento de caja.' });
+    console.error('[CAJA] Error al registrar movimiento en BD:', {
+      code: error.code || null,
+      detail: error.detail || null,
+      message: error.message
+    });
+    const esErrorDatos = ['22P02', '23502', '23503', '23514', '22007', '22008'].includes(error.code);
+    return res.status(esErrorDatos ? 400 : 500).json({
+      success: false,
+      etapa: 'database',
+      message: `No se pudo guardar el movimiento en la base de datos: ${error.detail || error.message}`
+    });
   }
 };
 
 // Eliminar movimiento de caja (Admin)
 exports.eliminarMovimiento = async (req, res) => {
   try {
-    const { id } = req.params;
+    const idNum = parseInt(req.params.id, 10);
+    if (!Number.isInteger(idNum) || idNum <= 0) {
+      return res.status(400).json({ success: false, message: 'ID de movimiento inválido.' });
+    }
+
     if (db.isPostgresConnected()) {
       await ensureCajaTable();
-      const result = await db.query('DELETE FROM movimientos_caja WHERE id = $1 RETURNING id', [id]);
+      const result = await db.query('DELETE FROM movimientos_caja WHERE id = $1 RETURNING id', [idNum]);
       if (result.rowCount === 0) {
         return res.status(404).json({ success: false, message: 'Movimiento no encontrado.' });
       }
     } else {
-      const idx = (db.memoryDb.movimientos_caja || []).findIndex(m => m.id === parseInt(id, 10));
+      const idx = (db.memoryDb.movimientos_caja || []).findIndex(m => m.id === idNum);
       if (idx === -1) {
         return res.status(404).json({ success: false, message: 'Movimiento no encontrado.' });
       }
@@ -215,8 +260,16 @@ exports.eliminarMovimiento = async (req, res) => {
 
     return res.json({ success: true, message: 'Movimiento eliminado de caja.' });
   } catch (error) {
-    console.error('Error al eliminar movimiento:', error);
-    return res.status(500).json({ success: false, message: 'Error al eliminar movimiento de caja.' });
+    console.error('[CAJA] Error al eliminar movimiento en BD:', {
+      code: error.code || null,
+      detail: error.detail || null,
+      message: error.message
+    });
+    return res.status(500).json({
+      success: false,
+      etapa: 'database',
+      message: `Error al eliminar movimiento de caja: ${error.message}`
+    });
   }
 };
 

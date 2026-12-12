@@ -5,11 +5,30 @@ function getAuthHeader() {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+async function parseApiResponse(res, fallbackMsg = 'Error inesperado del servidor.') {
+  const text = await res.text();
+  try {
+    const data = text ? JSON.parse(text) : {};
+    return {
+      status: res.status,
+      ...data,
+      success: typeof data.success === 'boolean' ? data.success : res.ok
+    };
+  } catch {
+    return {
+      success: false,
+      status: res.status,
+      etapa: 'servidor',
+      message: `${fallbackMsg} (HTTP ${res.status})`
+    };
+  }
+}
+
 export const api = {
   // Salud del servidor y tipo de almacenamiento
   getHealth: async () => {
     const res = await fetch(`${API_BASE}/health`);
-    return res.json();
+    return parseApiResponse(res, 'No se pudo verificar el estado del servidor');
   },
 
   // Auth
@@ -247,7 +266,7 @@ export const api = {
     const res = await fetch(`${API_BASE}/caja?${params.toString()}`, {
       headers: getAuthHeader()
     });
-    return res.json();
+    return parseApiResponse(res, 'Error al consultar los movimientos de caja');
   },
   crearMovimientoCaja: async (movData) => {
     const res = await fetch(`${API_BASE}/caja`, {
@@ -258,14 +277,14 @@ export const api = {
       },
       body: JSON.stringify(movData)
     });
-    return res.json();
+    return parseApiResponse(res, 'Error al guardar el movimiento en caja');
   },
   eliminarMovimientoCaja: async (id) => {
     const res = await fetch(`${API_BASE}/caja/${id}`, {
       method: 'DELETE',
       headers: getAuthHeader()
     });
-    return res.json();
+    return parseApiResponse(res, 'Error al eliminar el movimiento de caja');
   },
   descargarPdfCaja: async ({ tipo = '', categoria = '', metodo_pago = '', desde = '', hasta = '' } = {}) => {
     const params = new URLSearchParams();
@@ -326,7 +345,7 @@ export const api = {
   // Fotos Carrusel
   getFotos: async (todos = false) => {
     const res = await fetch(`${API_BASE}/fotos?todos=${todos}`);
-    return res.json();
+    return parseApiResponse(res, 'Error al consultar las fotos del carrusel');
   },
   uploadFotoCloudinaryDirecto: async (file) => {
     const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
@@ -361,18 +380,10 @@ export const api = {
           },
       body: esFormData ? payload : JSON.stringify(payload)
     });
-    const text = await res.text();
-    try {
-      const data = JSON.parse(text);
-      return { status: res.status, ...data };
-    } catch {
-      return {
-        success: false,
-        status: res.status,
-        etapa: 'servidor',
-        message: `Error del servidor (${res.status}). Verificá que la imagen no sea demasiado pesada o que el backend esté activo.`
-      };
-    }
+    return parseApiResponse(
+      res,
+      'Error del servidor al subir la imagen. Verificá que la imagen no sea demasiado pesada o que el backend esté activo.'
+    );
   },
   updateFoto: async (id, fotoData) => {
     const res = await fetch(`${API_BASE}/fotos/${id}`, {
@@ -383,25 +394,13 @@ export const api = {
       },
       body: JSON.stringify(fotoData)
     });
-    const text = await res.text();
-    try {
-      const data = JSON.parse(text);
-      return { status: res.status, ...data };
-    } catch {
-      return { success: false, status: res.status, message: `Error del servidor (${res.status}) al actualizar la foto.` };
-    }
+    return parseApiResponse(res, 'Error del servidor al actualizar la foto');
   },
   deleteFoto: async (id) => {
     const res = await fetch(`${API_BASE}/fotos/${id}`, {
       method: 'DELETE',
       headers: getAuthHeader()
     });
-    const text = await res.text();
-    try {
-      const data = JSON.parse(text);
-      return { status: res.status, ...data };
-    } catch {
-      return { success: false, status: res.status, message: `Error del servidor (${res.status}) al eliminar la foto.` };
-    }
+    return parseApiResponse(res, 'Error del servidor al eliminar la foto');
   }
 };

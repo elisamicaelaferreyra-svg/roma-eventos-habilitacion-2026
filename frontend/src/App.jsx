@@ -93,9 +93,13 @@ export default function App() {
       if (resProductos.success && resProductos.data?.length > 0) {
         setProductos(resProductos.data);
       }
-      if (resFotos.success && Array.isArray(resFotos.data) && resFotos.data.length > 0) {
-        setFotos(resFotos.data);
-        guardarCacheFotos(resFotos.data);
+      if (resFotos.success && Array.isArray(resFotos.data)) {
+        if (resFotos.data.length > 0) {
+          setFotos(resFotos.data);
+          guardarCacheFotos(resFotos.data);
+        }
+      } else if (!resFotos.success) {
+        console.error('Error al cargar fotos del carrusel desde PostgreSQL:', resFotos.message);
       }
     } catch {
       console.warn('API no disponible temporalmente, conservando datos locales cargados.');

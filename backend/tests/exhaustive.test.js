@@ -495,8 +495,25 @@ describe('Suite Exhaustiva - Sistema RomaEventos', () => {
 
     const caja = await req('/api/caja', { headers: authHdr() });
     assert.equal(caja.status, 200);
+    assert.ok(['postgres', 'json-file'].includes(caja.json.storage));
+    assert.ok(caja.json.data.movimientos.some(m => m.id === cajaMovId));
     assert.ok(caja.json.data.resumen.total_ingresos > 0);
     assert.ok(caja.json.data.resumen.total_egresos >= 12000);
+
+    // Verificar persistencia física en JSON y rechazo de ID / monto inválido con 400
+    const dbCajaFile = path.join(tempDir, 'memory-db.json');
+    const savedCaja = JSON.parse(fs.readFileSync(dbCajaFile, 'utf8'));
+    assert.ok(savedCaja.movimientos_caja.some(m => m.id === cajaMovId));
+
+    const movInvalido = await req('/api/caja', {
+      method: 'POST',
+      headers: authHdr(),
+      body: JSON.stringify({ tipo: 'EGRESO', categoria: 'OTRO', descripcion: 'Test inválido', monto: 0 })
+    });
+    assert.equal(movInvalido.status, 400);
+
+    const delInvalido = await req('/api/caja/abc', { method: 'DELETE', headers: authHdr() });
+    assert.equal(delInvalido.status, 400);
 
     const pdfCaja = await req('/api/caja/pdf', { headers: authHdr() });
     assert.equal(pdfCaja.status, 200);
@@ -512,6 +529,10 @@ describe('Suite Exhaustiva - Sistema RomaEventos', () => {
 
     const delMov = await req(`/api/caja/${cajaMovId}`, { method: 'DELETE', headers: authHdr() });
     assert.equal(delMov.status, 200);
+
+    const cajaTrasEliminar = await req('/api/caja', { headers: authHdr() });
+    assert.equal(cajaTrasEliminar.status, 200);
+    assert.ok(!cajaTrasEliminar.json.data.movimientos.some(m => m.id === cajaMovId));
   });
 
   // MÓDULO 6: CARRUSEL DE FOTOS, MULTER FORMDATA Y PERSISTENCIA
@@ -575,6 +596,9 @@ describe('Suite Exhaustiva - Sistema RomaEventos', () => {
     assert.equal(fs.existsSync(dbFile), true);
     const saved = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
     assert.ok(saved.fotos_carrusel.some(f => f.id === fotoTestId));
+
+    const delFotoInvalida = await req('/api/fotos/abc', { method: 'DELETE', headers: authHdr() });
+    assert.equal(delFotoInvalida.status, 400);
 
     const delFoto = await req(`/api/fotos/${fotoTestId}`, { method: 'DELETE', headers: authHdr() });
     assert.equal(delFoto.status, 200);

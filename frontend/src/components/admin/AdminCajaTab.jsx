@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Wallet, TrendingUp, TrendingDown, Plus, Trash2, Download, Filter } from 'lucide-react';
+import { Wallet, TrendingUp, TrendingDown, Plus, Trash2, Download, Filter, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { api } from '../../services/api';
 
 const CATEGORIAS_CAJA = [
@@ -12,7 +12,7 @@ const CATEGORIAS_CAJA = [
   { value: 'OTRO', label: 'Otro Movimiento', tipo: 'AMBOS' }
 ];
 
-export default function AdminCajaTab({ onMensaje }) {
+export default function AdminCajaTab({ onMensaje, storageMode = '', onUnauthorized }) {
   const [movimientos, setMovimientos] = useState([]);
   const [resumen, setResumen] = useState({
     total_ingresos: 0,
@@ -22,6 +22,7 @@ export default function AdminCajaTab({ onMensaje }) {
     total_reposicion: 0
   });
   const [loading, setLoading] = useState(false);
+  const [cajaFeedback, setCajaFeedback] = useState(null);
 
   // Filtros
   const [periodo, setPeriodo] = useState('TODO'); // HOY, SEMANA, MES, TODO
@@ -62,6 +63,11 @@ export default function AdminCajaTab({ onMensaje }) {
     }
   };
 
+  const notificar = (payload) => {
+    setCajaFeedback(payload);
+    if (onMensaje) onMensaje(payload);
+  };
+
   const cargarCaja = async () => {
     setLoading(true);
     try {
@@ -74,9 +80,20 @@ export default function AdminCajaTab({ onMensaje }) {
       if (res.success && res.data) {
         setMovimientos(res.data.movimientos || []);
         setResumen(res.data.resumen || {});
+      } else {
+        if (res.status === 401 && onUnauthorized) {
+          onUnauthorized();
+        }
+        notificar({
+          tipo: 'error',
+          texto: res.message || 'No se pudieron consultar los movimientos de caja en el servidor.'
+        });
       }
     } catch {
-      onMensaje({ tipo: 'error', texto: 'Error al consultar los movimientos de caja.' });
+      notificar({
+        tipo: 'error',
+        texto: 'Error de conexión al consultar los movimientos de caja.'
+      });
     } finally {
       setLoading(false);
     }
@@ -97,30 +114,41 @@ export default function AdminCajaTab({ onMensaje }) {
 
   const handleCrearMovimiento = async (e) => {
     e.preventDefault();
-    if (!descripcionNueva.trim() || !montoNuevo) {
-      onMensaje({ tipo: 'error', texto: 'Completá descripción y monto del movimiento.' });
+    const montoNum = parseFloat(montoNuevo);
+    if (!descripcionNueva.trim() || isNaN(montoNum) || montoNum <= 0) {
+      notificar({ tipo: 'error', texto: 'Completá descripción y un monto mayor a 0.' });
       return;
     }
     setGuardando(true);
+    setCajaFeedback(null);
     try {
       const res = await api.crearMovimientoCaja({
         tipo: tipoNuevo,
         categoria: categoriaNueva,
         descripcion: descripcionNueva.trim(),
-        monto: parseFloat(montoNuevo),
+        monto: montoNum,
         metodo_pago: metodoNuevo,
         fecha_movimiento: fechaNueva
       });
       if (res.success) {
-        onMensaje({ tipo: 'exito', texto: res.message });
+        notificar({
+          tipo: 'exito',
+          texto: res.message || 'Movimiento guardado en base de datos correctamente.'
+        });
         setDescripcionNueva('');
         setMontoNuevo('');
         await cargarCaja();
       } else {
-        onMensaje({ tipo: 'error', texto: res.message || 'No se pudo guardar el movimiento.' });
+        if (res.status === 401 && onUnauthorized) {
+          onUnauthorized();
+        }
+        notificar({
+          tipo: 'error',
+          texto: res.message || 'El servidor rechazó el guardado del movimiento en caja.'
+        });
       }
     } catch {
-      onMensaje({ tipo: 'error', texto: 'Error de conexión al registrar en caja.' });
+      notificar({ tipo: 'error', texto: 'Error de conexión al registrar el movimiento en caja.' });
     } finally {
       setGuardando(false);
     }
@@ -131,11 +159,19 @@ export default function AdminCajaTab({ onMensaje }) {
     try {
       const res = await api.eliminarMovimientoCaja(id);
       if (res.success) {
-        onMensaje({ tipo: 'exito', texto: 'Movimiento eliminado de caja.' });
-        cargarCaja();
+        notificar({ tipo: 'exito', texto: res.message || 'Movimiento eliminado de caja.' });
+        await cargarCaja();
+      } else {
+        if (res.status === 401 && onUnauthorized) {
+          onUnauthorized();
+        }
+        notificar({
+          tipo: 'error',
+          texto: res.message || 'No se pudo eliminar el movimiento en la base de datos.'
+        });
       }
     } catch {
-      onMensaje({ tipo: 'error', texto: 'Error al eliminar movimiento.' });
+      notificar({ tipo: 'error', texto: 'Error de conexión al eliminar movimiento.' });
     }
   };
 
@@ -174,6 +210,30 @@ export default function AdminCajaTab({ onMensaje }) {
           Exportar Caja en PDF
         </button>
       </div>
+
+      {storageMode === 'json-file' && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-center gap-2 font-semibold">
+          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>
+            PostgreSQL no está conectado en este servidor (modo JSON efímero). Si estás en Render, configurá <code className="font-mono bg-amber-100 px-1 rounded">DATABASE_URL</code> en Environment para que los gastos no se pierdan al reiniciar.
+          </span>
+        </div>
+      )}
+
+      {cajaFeedback && (
+        <div className={`p-3 rounded-xl flex items-center gap-2 text-xs font-semibold ${
+          cajaFeedback.tipo === 'exito'
+            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+            : 'bg-rose-50 text-rose-800 border border-rose-200'
+        }`}>
+          {cajaFeedback.tipo === 'exito' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          )}
+          <span>{cajaFeedback.texto}</span>
+        </div>
+      )}
 
       {/* Tarjetas de Totales */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
